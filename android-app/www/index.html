@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f7f3e8">
+<title>ReadKeep</title>
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div id="shell">
+
+  <main id="view" class="view" aria-live="polite"></main>
+
+  <nav class="tabbar" id="tabbar" aria-label="主导航">
+    <button class="tb" data-tab="shelf" aria-current="true"><span class="tb-i" data-i="shelf"></span><span>书柜</span></button>
+    <button class="tb" data-tab="search"><span class="tb-i" data-i="search"></span><span>搜索</span></button>
+    <button class="tb" data-tab="notes"><span class="tb-i" data-i="notes"></span><span>标注</span></button>
+    <button class="tb" data-tab="settings"><span class="tb-i" data-i="settings"></span><span>设置</span></button>
+  </nav>
+
+  <section id="reader" class="reader" hidden>
+    <header class="rd-top">
+      <button class="icobtn" data-act="reader-back" aria-label="返回"><span class="i" data-i="back"></span></button>
+      <div class="rd-ttl" id="rdTitle"></div>
+      <button class="icobtn" data-act="reader-more" aria-label="更多"><span class="i" data-i="more"></span></button>
+    </header>
+    <div class="rd-art" id="rdArt"><div class="rd-inner" id="rdInner"></div></div>
+    <div class="tapzone" data-act="reader-turn" aria-hidden="true"></div>
+    <footer class="rd-bottom">
+      <div class="rd-progress"><i id="rdBar"></i></div>
+      <div class="rd-tools">
+        <button class="rt" data-act="reader-toc"><span class="i" data-i="toc"></span><span>目录</span></button>
+        <button class="rt" data-act="reader-type"><span class="i" data-i="type"></span><span>排版</span></button>
+        <button class="rt" data-act="reader-notes"><span class="i" data-i="notes"></span><span>标注</span></button>
+        <button class="rt" data-act="reader-immersive"><span class="i" data-i="eye"></span><span>沉浸</span></button>
+      </div>
+      <div class="rd-info" id="rdInfo"></div>
+    </footer>
+    <div class="dmask" id="dmask" hidden></div>
+    <aside class="drawer" id="drawer" hidden></aside>
+    <div class="panel" id="typePanel" hidden></div>
+    <div class="hlmenu" id="hlmenu" hidden></div>
+  </section>
+
+  <div class="scrim" id="scrim" hidden></div>
+  <section class="sheet" id="sheet" hidden></section>
+  <div class="dialog" id="dialog" hidden></div>
+  <div class="toast" id="toast" role="status"></div>
+</div>
+
+<script src="js/icons.js"></script>
+<script src="js/db.js"></script>
+<script src="js/parse.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

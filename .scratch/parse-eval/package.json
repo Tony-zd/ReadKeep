@@ -1,0 +1,16 @@
+{
+  "name": "parse-eval",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "run": "tsx run.ts"
+  },
+  "dependencies": {
+    "@mozilla/readability": "^0.6.0",
+    "defuddle": "0.19.13",
+    "dompurify": "^3.5.1",
+    "jsdom": "^31.0.1",
+    "linkedom": "^0.18.15",
+    "tsx": "^4.20.0"
+  }
+}

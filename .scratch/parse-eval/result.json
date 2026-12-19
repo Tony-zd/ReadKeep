@@ -1,0 +1,293 @@
+{
+  "generatedAt": "2026-12-19T13:14:13.148Z",
+  "total": 15,
+  "fetched": 13,
+  "readable": 10,
+  "fetchSuccessRate": 0.867,
+  "readableRateOverall": 0.667,
+  "readableRateOfFetched": 0.769,
+  "medianChars": 3820,
+  "totalImages": 149,
+  "totalImagesWithSrc": 149,
+  "results": [
+    {
+      "url": "https://www.36kr.com/p/4118658869563401",
+      "status": 200,
+      "fetchMs": 471,
+      "htmlBytes": 25258,
+      "htmlSlug": "00-www-36kr-com",
+      "parseMs": 592,
+      "error": null,
+      "hasReadable": false,
+      "textChars": 56,
+      "paragraphCount": 2,
+      "imageCount": 1,
+      "imageWithSrc": 1,
+      "assessment": {
+        "extractor": "defuddle",
+        "isProbablyReaderable": true
+      },
+      "excerpt": "火山引擎 正在进行安全检测... 为保障您的访问安全，系统正在检测当前网络环境，该过程通常需要几秒钟，请耐心等待"
+    },
+    {
+      "url": "https://www.36kr.com/p/4080732487537797",
+      "status": 200,
+      "fetchMs": 256,
+      "htmlBytes": 25258,
+      "htmlSlug": "01-www-36kr-com",
+      "parseMs": 143,
+      "error": null,
+      "hasReadable": false,
+      "textChars": 56,
+      "paragraphCount": 2,
+      "imageCount": 1,
+      "imageWithSrc": 1,
+      "assessment": {
+        "extractor": "defuddle",
+        "isProbablyReaderable": true
+      },
+      "excerpt": "火山引擎 正在进行安全检测... 为保障您的访问安全，系统正在检测当前网络环境，该过程通常需要几秒钟，请耐心等待"
+    },
+    {
+      "url": "https://www.36kr.com/p/4117288954155008",
+      "status": null,
+      "fetchMs": 0,
+      "htmlBytes": 0,
+      "htmlSlug": "02-www-36kr-com",
+      "parseMs": null,
+      "error": "This operation was aborted",
+      "hasReadable": false,
+      "textChars": 0,
+      "paragraphCount": 0,
+      "imageCount": 0,
+      "imageWithSrc": 0,
+      "assessment": null,
+      "excerpt": ""
+    },
+    {
+      "url": "https://www.ifanr.com/1702586",
+      "status": 200,
+      "fetchMs": 141099,
+      "htmlBytes": 75525,
+      "htmlSlug": "03-www-ifanr-com",
+      "parseMs": 644,
+      "error": null,
+      "hasReadable": true,
+      "textChars": 8112,
+      "paragraphCount": 129,
+      "imageCount": 64,
+      "imageWithSrc": 64,
+      "assessment": {
+        "extractor": "defuddle",
+        "isProbablyReaderable": true
+      },
+      "excerpt": "01 Exclusive Interview 我们真的需要 Personal Agent 扮演「私人助理」吗？如果连自己要什么都没想清楚，AI 又该怎么服务于我们？ 汉洋： Personal Agent 是个有用的方向，但「私人助理」这个比喻有点窄。它听起来像是我每天都有一堆明确的任务，等着分配给别人。可很多时候，人连"
+    },
+    {
+      "url": "https://www.ifanr.com/1702556",
+      "status": 200,
+      "fetchMs": 1019,
+      "htmlBytes": 59681,
+      "htmlSlug": "04-www-ifanr-com",
+      "parseMs": 457,
+      "error": null,
+      "hasReadable": true,
+      "textChars": 4620,
+      "paragraphCount": 108,
+      "imageCount": 20,
+      "imageWithSrc": 20,
+      "assessment": {
+        "extractor": "defuddle",
+        "isProbablyReaderable": true
+      },
+      "excerpt": "上个星期，智驾收费成了车圈最具争议的话题之一。 12 月 8 日，微博科技热搜榜前十中，一度有七个词条与智驾收费有关。特斯拉、蔚来、华为已经有了不同的收费方案，小鹏也计划于明年第二季度面向新购车用户推出图灵 AI 智驾订阅服务。 不少网友吐槽，花几十万元买回来的汽车，还得开个会员才能用上里面的功能，相当于「一辆车卖两遍"
+    },
+    {
+      "url": "https://www.ifanr.com/1702117",
+      "status": 200,
+      "fetchMs": 1307,
+      "htmlBytes": 57869,
+      "htmlSlug": "05-www-ifanr-com",
+      "parseMs": 482,
+      "error": null,
+      "hasReadable": true,
+      "textChars": 4884,
+      "paragraphCount": 100,
+      "imageCount": 15,
+      "imageWithSrc": 15,
+      "assessment": {
+        "extractor": "defuddle",
+        "isProbablyReaderable": true
+      },
+      "excerpt": "不儿，刚买的充电宝，怎么又要被淘汰了？ 根据中国民航局最新公布的一份征求意见稿，以后旅客想要带充电宝登机， 除了要有 3C 认证，还必须符合今年 3 月颁布的充电宝新国标。 双 BUFF 加持，上飞机才能畅通无阻。 与此同时，新规的限制范围也从国内航班扩大到境内始发的全部航班，每名旅客最多只能携带两个充电宝。 上下滑动"
+    },
+    {
+      "url": "https://sspai.com/post/120954",
+      "status": 200,
+      "fetchMs": 1190,
+      "htmlBytes": 127958,
+      "htmlSlug": "06-sspai-com",
+      "parseMs": 698,
+      "error": null,
+      "hasReadable": true,
+      "textChars": 11024,
+      "paragraphCount": 78,
+      "imageCount": 21,
+      "imageWithSrc": 21,
+      "assessment": {
+        "extractor": "defuddle",
+        "isProbablyReaderable": true
+      },
+      "excerpt": "早报速览 Anthropic 与 Arm 合作推进 MHS 标准0 富士 X-T6 相机正式开售1 大疆发布 Osmo Mobile 9 手机云台0 一加发布 Turbo 7 系列3 Google 发布三款 Gemini 新模型0 飞牛推出 EVO6 PRO 六盘位 NAS1 开源辅助驾驶系统 openpilot 发布"
+    },
+    {
+      "url": "https://sspai.com/post/120995",
+      "status": 200,
+      "fetchMs": 1165,
+      "htmlBytes": 124547,
+      "htmlSlug": "07-sspai-com",
+      "parseMs": 605,
+      "error": null,
+      "hasReadable": true,
+      "textChars": 7793,
+      "paragraphCount": 57,
+      "imageCount": 13,
+      "imageWithSrc": 13,
+      "assessment": {
+        "extractor": "defuddle",
+        "isProbablyReaderable": true
+      },
+      "excerpt": "☕️ TL;DR 近期佳作推荐 ：[韩剧] 梦响年代、[电影] 沧海琴声、[电影] 戴高乐之战：淬炼时代、[韩剧] 好搭档 2、[美剧] 好女儿、[台剧] 我们的蓝调时光、[英剧] 我是海伦、[真人秀] 钢铁女人团 3、[综艺] 喜人奇妙夜 3 几则精彩预告： 《明天，会更好》定档预告、《指环王：猎捕咕噜》首支预告、《"
+    },
+    {
+      "url": "https://sspai.com/post/119798",
+      "status": 200,
+      "fetchMs": 1917,
+      "htmlBytes": 104606,
+      "htmlSlug": "08-sspai-com",
+      "parseMs": 390,
+      "error": null,
+      "hasReadable": true,
+      "textChars": 2847,
+      "paragraphCount": 32,
+      "imageCount": 2,
+      "imageWithSrc": 2,
+      "assessment": {
+        "extractor": "defuddle",
+        "isProbablyReaderable": true
+      },
+      "excerpt": "利益相关声明：作者与文中产品有直接的利益相关（开发者、自家产品等） Matrix 首页推荐 Matrix 是少数派的写作社区，我们主张分享真实的产品体验，有实用价值的经验与思考。我们会不定期挑选 Matrix 最优质的文章，展示来自用户的最真实的体验和观点。 文章代表作者个人观点，少数派仅对标题和排版略作修改。 利益相"
+    },
+    {
+      "url": "https://www.geekpark.net/news/375231",
+      "status": 200,
+      "fetchMs": 1832,
+      "htmlBytes": 25463,
+      "htmlSlug": "09-www-geekpark-net",
+      "parseMs": 237,
+      "error": null,
+      "hasReadable": true,
+      "textChars": 3820,
+      "paragraphCount": 37,
+      "imageCount": 1,
+      "imageWithSrc": 1,
+      "assessment": {
+        "extractor": "defuddle",
+        "isProbablyReaderable": true
+      },
+      "excerpt": "摘要 收购 DuckDB，AWS 想把这个原本让人在笔记本上就能搞定数据分析的高效工具，变成 Agent 查数据时最好用的引擎。 今年的 AWS re:Invent 上，风头最盛的明星之一，是一只「鸭子」——开源数据库 DuckDB。 在数据分析师和开发者圈子里，它早就小有名气，但这一次待遇明显不一样了：DuckLAB"
+    },
+    {
+      "url": "https://www.geekpark.net/news/375233",
+      "status": 200,
+      "fetchMs": 750,
+      "htmlBytes": 35310,
+      "htmlSlug": "10-www-geekpark-net",
+      "parseMs": 296,
+      "error": null,
+      "hasReadable": true,
+      "textChars": 5916,
+      "paragraphCount": 73,
+      "imageCount": 6,
+      "imageWithSrc": 6,
+      "assessment": {
+        "extractor": "defuddle",
+        "isProbablyReaderable": true
+      },
+      "excerpt": "摘要 作者｜Wildcard 编辑｜靖宇 为验证一家刚拿到天价融资的初创公司到底有什么壁垒，我在终端里花五分钱跑了一次接口请求。 输入一长串自然语言，让它去找「独立工程师分析传统关键词搜索，为何对 AI Agent 和 RAG 失效的博客」。1.83 秒后，屏幕跳出 5 条 JSON 格式的结果。 里面没有一条 SEO"
+    },
+    {
+      "url": "https://www.geekpark.net/news/375636",
+      "status": 200,
+      "fetchMs": 1119,
+      "htmlBytes": 39373,
+      "htmlSlug": "11-www-geekpark-net",
+      "parseMs": 249,
+      "error": null,
+      "hasReadable": true,
+      "textChars": 5950,
+      "paragraphCount": 62,
+      "imageCount": 5,
+      "imageWithSrc": 5,
+      "assessment": {
+        "extractor": "defuddle",
+        "isProbablyReaderable": true
+      },
+      "excerpt": "摘要 大模型能编排一个游戏，但游戏里的每一个精细的资产，还得靠 3D 生成。 作者｜汤一涛 编辑｜ 靖宇 AI 领域对 3D 的关注，正以肉眼可见的速度升温。 影眸 Hyper3D 是这条赛道上的代表公司。这家 2020 年成立、核心团队来自上海科技大学的公司，2024 年发布了彼时生成效果断代领先的原生 3D 模型 "
+    },
+    {
+      "url": "https://www.huxiu.com/",
+      "status": 200,
+      "fetchMs": 1015,
+      "htmlBytes": 203709,
+      "htmlSlug": "12-www-huxiu-com",
+      "parseMs": 2072,
+      "error": null,
+      "hasReadable": true,
+      "textChars": 1286,
+      "paragraphCount": 29,
+      "imageCount": 0,
+      "imageWithSrc": 0,
+      "assessment": {
+        "extractor": "defuddle",
+        "isProbablyReaderable": true
+      },
+      "excerpt": "前沿科技 查看更多 查看更多 原创 让浙大学生孙俊涵站上风口浪尖的JEPA，到底“试图解决”什么？ 苗正卿 8小时前 12 中国大模型“算力大迁徙”，国产芯片能否顺利“接棒”？ 经济观察报 7小时前 Gemini又上新了，人人可用的新模型再次刷新AI斩杀线 AppSo 14小时前 金融财经 查看更多 查看更多 麦当劳中"
+    },
+    {
+      "url": "https://example.com/",
+      "status": 200,
+      "fetchMs": 3967,
+      "htmlBytes": 577,
+      "htmlSlug": "13-example-com",
+      "parseMs": 57,
+      "error": null,
+      "hasReadable": false,
+      "textChars": 156,
+      "paragraphCount": 1,
+      "imageCount": 0,
+      "imageWithSrc": 0,
+      "assessment": {
+        "extractor": "defuddle",
+        "isProbablyReaderable": true
+      },
+      "excerpt": "This domain is for use in documentation examples without needing permission. This is not a service; avoid relying on it for testing and monitoring purposes."
+    },
+    {
+      "url": "https://en.wikipedia.org/wiki/Article_(publishing)",
+      "status": null,
+      "fetchMs": 0,
+      "htmlBytes": 0,
+      "htmlSlug": "14-en-wikipedia-org",
+      "parseMs": null,
+      "error": "fetch failed",
+      "hasReadable": false,
+      "textChars": 0,
+      "paragraphCount": 0,
+      "imageCount": 0,
+      "imageWithSrc": 0,
+      "assessment": null,
+      "excerpt": ""
+    }
+  ]
+}

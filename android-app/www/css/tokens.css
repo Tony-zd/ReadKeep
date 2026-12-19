@@ -1,0 +1,32 @@
+/* ReadKeep 设计令牌 —— 甲案纸书
+   语义化令牌，深浅墨屏三主题，禁止在组件里写裸色值 */
+:root{
+  --serif:"Songti SC","Noto Serif CJK SC","Source Han Serif SC",SimSun,serif;
+  --sans:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
+  --fs-base:16px; --fs-sm:.75rem; --fs-xs:.6875rem;
+  --touch-h:48px; --radius:12px; --radius-sm:9px;
+  --safe-top:env(safe-area-inset-top,0px); --safe-bottom:env(safe-area-inset-bottom,0px);
+  --tabbar-h:calc(64px + var(--safe-bottom));
+  --lh-body:1.95;
+}
+:root, :root[data-theme="light"]{
+  --paper:#f7f3e8; --ink:#3a3226; --ink2:#8d8270; --line:#e0d8c2;
+  --accent:#8a6a3e; --accent-ink:#fffdf6; --card:#fffdf6; --sunk:#f1ecdd;
+  --scrim:rgba(16,18,22,.42); --hl:#f6e27a; --green:#bfe4bd; --blue:#bcd8f5; --pink:#f3c4cf;
+  --toolbar:#fffdf6;
+}
+:root[data-theme="dark"]{
+  --paper:#14161a; --ink:#d7dae0; --ink2:#99a1ad; --line:#2b3038;
+  --accent:#b9955e; --accent-ink:#14161a; --card:#1b1e24; --sunk:#101216;
+  --scrim:rgba(0,0,0,.5); --hl:#f6e27a; --green:#bfe4bd; --blue:#bcd8f5; --pink:#f3c4cf;
+  --toolbar:#1b1e24;
+}
+:root[data-theme="eink"]{
+  --paper:#fff; --ink:#000; --ink2:#000; --line:#000;
+  --accent:#000; --accent-ink:#fff; --card:#fff; --sunk:#fff;
+  --scrim:#000; --hl:#000; --green:#000; --blue:#000; --pink:#000;
+  --toolbar:#fff;
+}
+@media(prefers-reduced-motion:reduce){
+  :root *{animation:none!important;transition:none!important}
+}

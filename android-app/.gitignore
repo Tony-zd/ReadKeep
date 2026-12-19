@@ -1,0 +1,19 @@
+# 依赖
+node_modules/
+
+# Capacitor 原生构建产物
+android/app/build/
+android/build/
+android/.gradle/
+android/local.properties
+android/gradle-home/
+android/capacitor-cordova-android-plugins/src/main/libs/
+
+# 本地配置（签名等，绝不入库）
+android/keystore.properties
+*.keystore
+*.jks
+
+# 产物
+*.apk
+*.log

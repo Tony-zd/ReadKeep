@@ -1,0 +1,20 @@
+{
+  "name": "readkeep-android-app",
+  "version": "0.1.0",
+  "private": true,
+  "description": "ReadKeep Android 端（Capacitor SPA）— 自用长文离线书柜",
+  "scripts": {
+    "sync": "cap sync android",
+    "android:add": "cap add android",
+    "android:open": "cap open android",
+    "build:apk": "bash build-apk.sh release"
+  },
+  "dependencies": {
+    "@capacitor-community/sqlite": "^7.0.3",
+    "@capacitor/android": "^7.6.9",
+    "@capacitor/core": "^7.6.9"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.0.0"
+  }
+}

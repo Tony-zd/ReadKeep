@@ -1,0 +1,29 @@
+# 正文解析命中率验证清单（全部为 2026-12-19 从各站首页实际发现的文章直链）
+# 覆盖：综合科技媒体 / 垂直科技 / 博客 / 社区 / 生活 / 英文参照
+
+# --- 36氪 ---
+https://www.36kr.com/p/4118658869563401
+https://www.36kr.com/p/4080732487537797
+https://www.36kr.com/p/4117288954155008
+
+# --- 爱范儿 ---
+https://www.ifanr.com/1702586
+https://www.ifanr.com/1702556
+https://www.ifanr.com/1702117
+
+# --- 少数派 ---
+https://sspai.com/post/120954
+https://sspai.com/post/120995
+https://sspai.com/post/119798
+
+# --- 极客公园 ---
+https://www.geekpark.net/news/375231
+https://www.geekpark.net/news/375233
+https://www.geekpark.net/news/375636
+
+# --- 虎嗅（首页抓取有效，作为列表页解析对照） ---
+https://www.huxiu.com/
+
+# --- 英文参照（Readability 已知友好，作为对照组，验证脚本本身正确） ---
+https://example.com/
+https://en.wikipedia.org/wiki/Article_(publishing)

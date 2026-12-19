@@ -1,0 +1,371 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ReadKeep 阅读器交互五案 · 2026-12-19</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+  :root{
+    --bg:#eef0f3; --panel:#fff; --fg:#1c2128; --fg2:#6b7480; --line:#dfe3e8;
+    --sans:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
+    --serif:"Songti SC","Noto Serif CJK SC","Source Han Serif SC",SimSun,serif;
+  }
+  html,body{height:100%}
+  body{background:var(--bg);color:var(--fg);font-family:var(--sans);
+       display:flex;flex-direction:column;align-items:center;gap:18px;padding:22px 16px 40px}
+
+  /* ---------- 外壳 ---------- */
+  .head{width:100%;max-width:960px;text-align:center}
+  .head h1{font-size:19px;font-weight:600;letter-spacing:.02em}
+  .head p{font-size:12.5px;color:var(--fg2);margin-top:6px;line-height:1.7}
+  .tabs{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:4px 0 2px}
+  .tab{font-family:var(--sans);font-size:13px;padding:9px 15px;border:1px solid var(--line);
+       background:var(--panel);color:var(--fg2);border-radius:20px;cursor:pointer;transition:.18s}
+  .tab:hover{border-color:#9aa4b0}
+  .tab[aria-selected="true"]{background:#1c2128;color:#fff;border-color:#1c2128}
+  .desc{max-width:640px;font-size:12.5px;color:var(--fg2);line-height:1.7;min-height:42px;text-align:center}
+
+  .stage{display:flex;justify-content:center;align-items:flex-start;gap:26px;flex-wrap:wrap}
+  .phone-wrap{display:flex;flex-direction:column;align-items:center;gap:10px}
+
+  /* ---------- 手机 ---------- */
+  .phone{position:relative;width:390px;height:844px;flex:none;overflow:hidden;
+         border-radius:42px;background:var(--paper);color:var(--ink);
+         box-shadow:0 18px 50px rgba(20,26,35,.16),0 0 0 9px #1a1d22,0 0 0 10px #33383f;
+         font-size:var(--fs);transition:background .25s,color .25s}
+  .phone::before{content:"";position:absolute;top:9px;left:50%;transform:translateX(-50%);
+         width:104px;height:26px;background:#1a1d22;border-radius:16px;z-index:60}
+
+  /* 变体配色（日间） */
+  .v-paper    {--paper:#f7f3e8;--ink:#3a3226;--ink2:#8d8270;--line:#e0d8c2;--accent:#8a6a3e;--lh:1.95;--serifbody:1}
+  .v-editorial{--paper:#ffffff;--ink:#151515;--ink2:#7a7a7a;--line:#151515;--accent:#b5352b;--lh:1.72;--serifbody:1}
+  .v-margin   {--paper:#f3f5f8;--ink:#1f2933;--ink2:#6c7a88;--line:#d9dfe5;--accent:#2b6cb0;--lh:1.85;--serifbody:0}
+  .v-ink      {--paper:#ffffff;--ink:#000000;--ink2:#000000;--line:#000000;--accent:#000000;--lh:1.7;--serifbody:1}
+  .v-zen      {--paper:#fafaf7;--ink:#565b60;--ink2:#a9adb2;--line:#ecece7;--accent:#8a8f94;--lh:2.25;--serifbody:1}
+  .phone[data-theme="dark"]{
+    --paper:#14161a;--ink:#d7dae0;--ink2:#89909b;--line:#2b3038;--accent:#7ea2ff;--lh:1.9}
+  .phone[data-theme="eink"]{
+    --paper:#ffffff;--ink:#000000;--ink2:#000000;--line:#000000;--accent:#000000;--lh:1.75}
+  .phone[data-theme="eink"] *{animation:none!important;transition:none!important;box-shadow:none!important;text-shadow:none!important}
+  .phone[data-theme="eink"] .hl{background:#000!important;color:#fff!important}
+
+  /* ---------- 状态栏 ---------- */
+  .status{position:absolute;top:0;left:0;right:0;height:44px;display:flex;align-items:center;
+          justify-content:space-between;padding:12px 30px 0;font-size:12px;color:var(--ink2);z-index:50}
+  .status .icons{display:flex;gap:5px;align-items:center}
+  .status svg{width:14px;height:14px;fill:currentColor}
+
+  /* ---------- 顶栏 ---------- */
+  .top{position:absolute;top:44px;left:0;right:0;height:52px;display:flex;align-items:center;
+       justify-content:space-between;padding:0 20px;z-index:40;
+       border-bottom:1px solid var(--line);background:var(--paper)}
+  .top .ttl{font-size:13px;color:var(--ink2);max-width:210px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  .iconbtn{width:40px;height:40px;border:0;background:transparent;color:var(--ink2);cursor:pointer;
+           display:grid;place-items:center;border-radius:10px;font-size:19px;font-family:var(--serif)}
+  .iconbtn:active{background:rgba(128,128,128,.14)}
+  .iconbtn svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8}
+
+  /* ---------- 正文 ---------- */
+  .article{position:absolute;top:96px;bottom:0;left:0;right:0;overflow-y:auto;padding:26px 26px 220px;
+           line-height:var(--lh);scrollbar-width:none;transition:opacity .16s}
+  .article::-webkit-scrollbar{display:none}
+  .art-inner{max-width:var(--col,100%);margin:0 auto}
+  .v-paper .art-inner{max-width:330px}
+  .v-editorial .art-inner{max-width:342px}
+  .v-margin .art-inner{max-width:250px;margin-left:0}
+  .v-zen .art-inner{max-width:300px}
+  .v-ink .art-inner{max-width:340px}
+  .v-ink .art-title,.v-ink .article p{font-family:var(--sans);font-weight:600}
+  .v-ink .article p{font-size:1.12em;letter-spacing:.01em}
+  .v-ink .art-meta{font-weight:600}
+
+  .art-title{font-family:var(--serif);font-size:calc(var(--fs) * 1.6);line-height:1.3;
+             font-weight:600;margin-bottom:10px;letter-spacing:.01em}
+  .art-meta{font-size:11px;color:var(--ink2);letter-spacing:.06em;margin-bottom:26px;
+            padding-bottom:14px;border-bottom:1px solid var(--line)}
+  .article p{font-family:var(--serif);font-size:1em;margin-bottom:1.05em;text-align:justify}
+  .v-margin .article p,.v-zen .article p{font-family:var(--sans)}
+  .v-paper .article p{text-indent:2em}
+  .v-editorial .article p:first-of-type::first-letter{
+    font-family:var(--serif);font-size:3.1em;float:left;line-height:.82;padding:6px 8px 0 0;color:var(--accent)}
+  .hl{border-radius:2px;padding:1px 0;cursor:pointer}
+  mark.hl{background:#f6e27a;color:inherit}
+  .hl.blue{background:#bcd8f5!important}.hl.green{background:#bfe4bd!important}
+  .hl.pink{background:#f3c4cf!important}.hl.yellow{background:#f6e27a!important}
+
+  /* ---------- 底栏 ---------- */
+  .bottom{position:absolute;left:0;right:0;bottom:0;background:var(--paper);z-index:45;
+          border-top:1px solid var(--line)}
+  .progress{height:2px;background:var(--line)}
+  .progress i{display:block;height:100%;background:var(--accent);width:12%;transition:width .2s}
+  .tools{display:flex;justify-content:space-around;align-items:center;height:54px;padding:0 12px}
+  .tool{min-width:56px;min-height:44px;border:0;background:transparent;color:var(--ink2);
+        font-size:11px;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px}
+  .tool svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7}
+  .tool:active{color:var(--accent)}
+  .pageinfo{text-align:center;font-size:11px;color:var(--ink2);padding:0 0 8px;letter-spacing:.04em}
+
+  /* 翻页提示区（底部 1/3 中的中段，位于工具栏上方） */
+  .tapzone{position:absolute;left:0;right:0;bottom:126px;height:150px;z-index:44;cursor:pointer}
+  .phone.hidechrome .top,.phone.hidechrome .bottom{opacity:0;pointer-events:none}
+  .phone.hidechrome .top,.phone.hidechrome .bottom{transition:opacity .2s}
+  .article.turn{animation:turn .22s ease}
+  @keyframes turn{from{opacity:.25;transform:translateY(10px)}to{opacity:1;transform:none}}
+
+  /* ---------- 批注栏（丙案） ---------- */
+  .margin-col{position:absolute;right:0;top:96px;bottom:126px;width:118px;background:rgba(0,0,0,.025);
+              border-left:1px solid var(--line);padding:16px 11px;overflow-y:auto;z-index:30}
+  .v-margin .art-inner{max-width:228px;margin-left:18px}
+  .v-margin .article{padding-right:132px}
+  .note-card{background:var(--paper);border:1px solid var(--line);border-left:3px solid var(--accent);
+             border-radius:6px;padding:8px 9px;margin-bottom:9px;font-size:10.5px;line-height:1.5;color:var(--ink2);cursor:pointer}
+  .note-card b{display:block;color:var(--ink);font-size:11px;margin-bottom:3px}
+
+  /* ---------- 抽屉 ---------- */
+  .drawer{position:absolute;top:0;left:0;bottom:0;width:270px;background:var(--paper);z-index:70;
+          border-right:1px solid var(--line);transform:translateX(-100%);transition:transform .25s;
+          padding:64px 18px 20px;box-shadow:8px 0 24px rgba(0,0,0,.08)}
+  .drawer.open{transform:none}
+  .drawer h3{font-size:13px;color:var(--ink2);margin-bottom:14px;letter-spacing:.08em}
+  .drawer button{display:block;width:100%;text-align:left;border:0;background:transparent;color:var(--ink);
+      font-size:14px;padding:11px 8px;border-radius:8px;cursor:pointer;font-family:var(--sans)}
+  .drawer button.on{background:rgba(128,128,128,.12);color:var(--accent)}
+  .drawer-mask{position:absolute;inset:0;background:rgba(0,0,0,.28);z-index:65;opacity:0;pointer-events:none;transition:.25s}
+  .drawer-mask.on{opacity:1;pointer-events:auto}
+
+  /* ---------- 高亮菜单 ---------- */
+  .hlmenu{position:absolute;z-index:80;background:#20242b;color:#fff;padding:7px;border-radius:12px;
+          display:none;gap:6px;box-shadow:0 8px 24px rgba(0,0,0,.3)}
+  .hlmenu.on{display:flex}
+  .hlmenu button{width:30px;height:30px;border-radius:8px;border:1px solid rgba(255,255,255,.25);cursor:pointer}
+  .hlmenu button[data-c="yellow"]{background:#f6e27a}.hlmenu button[data-c="green"]{background:#bfe4bd}
+  .hlmenu button[data-c="blue"]{background:#bcd8f5}.hlmenu button[data-c="pink"]{background:#f3c4cf}
+
+  /* ---------- 字号面板 ---------- */
+  .fontpanel{position:absolute;left:18px;right:18px;bottom:118px;background:var(--paper);
+     border:1px solid var(--line);border-radius:14px;z-index:72;padding:16px 18px;
+     box-shadow:0 10px 30px rgba(0,0,0,.16);display:none}
+  .fontpanel.on{display:block}
+  .fontpanel .row{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+  .fontpanel .row:last-child{margin-bottom:0}
+  .fontpanel label{font-size:12px;color:var(--ink2)}
+  .stepper{display:flex;align-items:center;gap:12px}
+  .stepper button{width:40px;height:40px;border:1px solid var(--line);background:transparent;color:var(--ink);
+     border-radius:10px;font-size:18px;cursor:pointer}
+  .stepper b{font-size:14px;min-width:30px;text-align:center}
+  .seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  .seg button{border:0;background:transparent;color:var(--ink2);font-size:11px;padding:9px 10px;cursor:pointer}
+  .seg button.on{background:var(--accent);color:#fff}
+
+  .verdict{font-size:11.5px;color:var(--fg2);text-align:center;max-width:390px;line-height:1.6}
+  kbd{font-family:var(--sans);font-size:10px;background:#e4e8ed;border-radius:4px;padding:1px 5px;color:#46505c}
+</style>
+</head>
+<body>
+
+<div class="head">
+  <h1>ReadKeep 阅读器 · 交互五案</h1>
+  <p>同一篇文章、同一套交互，五种视觉语言。切换上方标签查看；每个手机都可真实操作。<br>
+     <kbd>点底部翻页</kbd> <kbd>选中文字高亮</kbd> <kbd>Aa 调字号/主题</kbd> <kbd>目录跳转</kbd> <kbd>点正文显隐控件</kbd></p>
+  <div class="tabs" id="tabs"></div>
+  <div class="desc" id="desc"></div>
+</div>
+
+<div class="stage" id="stage"></div>
+
+<script>
+/* ============ 数据 ============ */
+const TITLE = "我们为什么需要慢下来";
+const META  = "少数派 · 8 分钟 · 3,240 字";
+const HEADINGS = ["信息流的悖论","收集不等于阅读","注意力的价格","标注即思考","建一座自己的书柜"];
+const PARAS = [
+  "我们每天划过的信息比过去任何一代人都多，但真正记住的却更少。信息流把世界摊开在指尖，代价是让每一段文字都只配得上零点几秒的注视。你以为自己在阅读，其实只是在筛选——筛掉绝大多数，留下极少数，然后再也找不到它们。",
+  "于是我们开始收藏。稍后读、书签、剪藏，指尖一点，文章就进了某个永远不会被打开的文件夹。收藏带来的安心感，几乎等同于阅读本身。心理学称之为「认知卸载」：把记忆的任务交给工具，大脑便提前宣布任务完成。",
+  "注意力是这个时代最昂贵的货币。一篇长文要求你连续投入二十分钟，而算法训练出的习惯是每四十秒切换一次。这不是意志力的失败，是环境设计的胜利。想重新读进去，唯一的办法是主动改造环境——把文章从信息流里抽出来，放进一个没有推荐、没有红点、没有下一条的地方。",
+  "重读被严重低估了。第一遍你要对抗分心，第二遍才开始看见结构，第三遍才轮到那些藏在句子背面的意思。经典的阅读方法从来不是「读完」，而是「反复经过」。同一段话在不同人生阶段读，会得到完全不同的答案。",
+  "标注是把别人的话变成自己的思考。高亮一个句子，写下一句反驳，看似只是几秒钟的动作，却迫使大脑从被动接收切换到主动判断。真正留下痕迹的从来不是读过的文章，而是那些被你划过、写过、反驳过的段落。",
+  "离线不只是技术选项，是一种主权声明。网页会消失，链接会失效，平台会关停。把正文连同图片抓到本地，意味着这篇文章从此属于你——原链404了，它依然能打开；飞机上没信号，它依然能读。你的书柜不该租借自别人的服务器。",
+  "排版不是装饰，是阅读的隐形骨架。行距太紧，眼睛每行都要重新定位；字号太小，大脑把力气花在辨认字形而不是理解内容。合适的行距、字距与页边距，能把阅读速度提升两成，而你可能完全意识不到它做了什么。",
+  "墨水屏给了一个反向启示：去掉灰阶，去掉动画，去掉一切「顺滑」的过渡，阅读反而更快。闪烁的翻页提醒你正在移动，而不是在无限滚动里滑向未知。限制不是缺陷，它把注意力还给了文字本身。",
+  "所以你需要一座自己的书柜。它不必很大，但必须安静；不必聪明到替你总结，但必须可靠到不丢东西。把好文章收进去，按自己的方式标注，隔几年再翻出来。工具的价值，最终要用「多少文字真正留在了你身上」来衡量。",
+  "我们无法退还已经被切碎的时间，但可以从下一篇长文开始，给它二十分钟不被打断的注视。慢不是效率低，慢是让输入有机会变成理解。当一切都催你更快，愿意慢下来，本身就是一种清醒。"
+];
+const PAGES = [[0,1],[2,3],[4,5],[6,7],[8,9]];
+const VARIANTS = [
+  {id:"v-paper", name:"甲 · 纸书", desc:"仿纸质书：暖白纸张、宋体、居中正文列、首行缩进、页眉页脚细线。最接近慢读的沉浸阅读，适合长时间连续精读。"},
+  {id:"v-editorial", name:"乙 · 报刊", desc:"编辑排版：大标题、首字放大、黑白高对比、强分割线。强调文章结构与阅读节奏，适合杂志式深度读物。"},
+  {id:"v-margin", name:"丙 · 批注", desc:"正文窄列 + 右侧批注栏，标注是主角。适合边读边记、以输出为导向的精读场景，平板体验更佳。"},
+  {id:"v-ink", name:"丁 · 墨屏", desc:"纯黑白、零灰阶、无动画、大字号粗笔画。为墨水屏设备优化，也适合想要极致克制的人。"},
+  {id:"v-zen", name:"戊 · 极简", desc:"超宽行距、浅灰文字、控件默认隐藏。点屏幕才显现工具栏，把界面减到只剩文字，专注度最高。"}
+];
+
+/* ============ 图标 ============ */
+const I = {
+  back:'<svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>',
+  toc:'<svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>',
+  eye:'<svg viewBox="0 0 24 24"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="2.5"/></svg>',
+  font:'<svg viewBox="0 0 24 24"><path d="M4 20h7M4 20V6h9M13 20V6h7M13 13h7"/></svg>',
+  moon:'<svg viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 019.5 4 8 8 0 1020 14.5z"/></svg>',
+  mark:'<svg viewBox="0 0 24 24"><path d="M4 4h16v16l-8-4-8 4z"/></svg>',
+  signal:'<svg viewBox="0 0 24 24"><path d="M2 20h3v-4H2zM8 20h3V10H8zM14 20h3V6h-3zM20 20h2V2h-2z"/></svg>'
+};
+
+/* ============ 构建 ============ */
+const stage = document.getElementById('stage');
+const tabs  = document.getElementById('tabs');
+const desc  = document.getElementById('desc');
+const phones = [];
+
+VARIANTS.forEach((v,vi)=>{
+  const tab=document.createElement('button');
+  tab.className='tab';tab.textContent=v.name;tab.setAttribute('role','tab');
+  tab.setAttribute('aria-selected', vi===0?'true':'false');
+  tab.onclick=()=>select(vi);
+  tabs.appendChild(tab);
+
+  const wrap=document.createElement('div');
+  wrap.className='phone-wrap';
+  wrap.style.display = vi===0?'flex':'none';
+  wrap.innerHTML = `
+    <div class="phone ${v.id}" data-theme="light" data-page="0">
+      <div class="status"><span>9:41</span><span class="icons">${I.signal} ▰</span></div>
+      <div class="top">
+        <button class="iconbtn" data-act="toc" aria-label="目录">${I.toc}</button>
+        <div class="ttl">${TITLE}</div>
+        <button class="iconbtn" data-act="eye" aria-label="沉浸模式">${I.eye}</button>
+      </div>
+      <div class="article"><div class="art-inner"></div></div>
+      ${v.id==='v-margin'?`<div class="margin-col" id="mcol"></div>`:''}
+      <div class="tapzone"></div>
+      <div class="bottom">
+        <div class="progress"><i></i></div>
+        <div class="tools">
+          <button class="tool" data-act="toc">${I.toc}目录</button>
+          <button class="tool" data-act="font">${I.font}字号</button>
+          <button class="tool" data-act="theme">${I.moon}主题</button>
+          <button class="tool" data-act="mark">${I.mark}标注</button>
+        </div>
+        <div class="pageinfo"></div>
+      </div>
+      <div class="drawer-mask"></div>
+      <div class="drawer"><h3>目录 · 五节</h3><div class="dlist"></div></div>
+      <div class="hlmenu">
+        <button data-c="yellow" title="黄"></button><button data-c="green" title="绿"></button>
+        <button data-c="blue" title="蓝"></button><button data-c="pink" title="粉"></button>
+      </div>
+      <div class="fontpanel">
+        <div class="row"><label>正文字号</label><div class="stepper">
+          <button data-act="minus">A−</button><b class="fsval">18</b><button data-act="plus">A+</button></div></div>
+        <div class="row"><label>主题</label><div class="seg">
+          <button data-t="light" class="on">日间</button><button data-t="dark">夜间</button><button data-t="eink">墨屏</button></div></div>
+      </div>
+    </div>
+    <div class="verdict">${v.desc}</div>`;
+  stage.appendChild(wrap);
+  const phone=wrap.querySelector('.phone');
+  const st={phone,page:0,fs:18,theme:'light',wrap};
+  phones.push(st);
+  render(st);bind(st);
+  desc.textContent=VARIANTS[0].desc;
+});
+const hashVi = parseInt(location.hash.replace('#',''),10);
+if(hashVi>=0 && hashVi<VARIANTS.length) select(hashVi);
+
+function select(vi){
+  phones.forEach((p,i)=>p.wrap.style.display = i===vi?'flex':'none');
+  [...tabs.children].forEach((t,i)=>t.setAttribute('aria-selected',i===vi?'true':'false'));
+  desc.textContent=VARIANTS[vi].desc;
+}
+
+/* ============ 渲染 ============ */
+function render(st){
+  const p=st.phone, inner=p.querySelector('.art-inner');
+  p.dataset.page=st.page;
+  const [a,b]=PAGES[st.page];
+  let html='';
+  if(st.page===0) html+=`<div class="art-title">${TITLE}</div><div class="art-meta">${META}</div>`;
+  html+=PARAS.slice(a,b+1).map(t=>`<p>${t}</p>`).join('');
+  inner.innerHTML=html;
+  p.querySelector('.progress i').style.width=((st.page+1)/PAGES.length*100)+'%';
+  p.querySelector('.pageinfo').textContent=`轻触翻页 · ${HEADINGS[st.page]} · ${st.page+1} / ${PAGES.length}`;
+  p.querySelectorAll('.dlist button').forEach((btn,i)=>btn.classList.toggle('on',i===st.page));
+  p.style.setProperty('--fs',st.fs+'px');
+  p.dataset.theme=st.theme;
+  p.querySelector('.fsval').textContent=st.fs;
+  p.querySelectorAll('.seg button').forEach(x=>x.classList.toggle('on',x.dataset.t===st.theme));
+  if(p.querySelector('#mcol')) renderNotes(st);
+}
+
+function renderNotes(st){
+  const col=st.phone.querySelector('#mcol');
+  col.innerHTML=`<div class="note-card"><b>关于「认知卸载」</b>收藏 ≠ 阅读，工具不该替大脑宣布完成。</div>
+    <div class="note-card"><b>重读三次法</b>一遍抗分心，二遍看结构，三遍读背后。</div>
+    <div class="note-card"><b>离线 = 主权</b>原链 404 仍可读，书柜不租借自服务器。</div>`;
+}
+
+/* ============ 交互 ============ */
+function bind(st){
+  const p=st.phone;
+  p.querySelector('.tapzone').onclick=()=>{
+    st.page=(st.page+1)%PAGES.length; render(st);
+    const art=p.querySelector('.article');art.scrollTop=0;
+    art.classList.remove('turn');void art.offsetWidth;art.classList.add('turn');
+  };
+  p.querySelector('.drawer-mask').onclick=()=>closeDrawer(st);
+  p.querySelectorAll('[data-act="toc"]').forEach(b=>b.onclick=e=>{e.stopPropagation();openDrawer(st)});
+  p.querySelectorAll('.dlist button').length||buildDrawer(st);
+
+  p.querySelectorAll('.tool').forEach(b=>b.addEventListener('click',e=>{
+    e.stopPropagation();
+    const a=b.dataset.act;
+    if(a==='font'){p.querySelector('.fontpanel').classList.toggle('on');return}
+    if(a==='theme'){p.querySelector('.fontpanel').classList.toggle('on');return}
+    if(a==='mark'){showHlTip(st);return}
+  }));
+  p.querySelector('[data-act="eye"]').onclick=e=>{e.stopPropagation();p.classList.toggle('hidechrome')};
+  p.querySelector('.article').onclick=e=>{
+    if(window.getSelection().toString())return;
+    p.classList.toggle('hidechrome');
+    p.querySelector('.fontpanel').classList.remove('on');
+  };
+
+  p.querySelectorAll('.stepper button').forEach(b=>b.onclick=()=>{
+    st.fs=Math.max(14,Math.min(26,st.fs+(b.dataset.act==='plus'?1:-1)));render(st);
+  });
+  p.querySelectorAll('.seg button').forEach(b=>b.onclick=()=>{st.theme=b.dataset.t;render(st)});
+
+  // 选中文字 → 高亮菜单
+  p.querySelector('.article').addEventListener('mouseup',()=>{
+    const sel=window.getSelection();
+    if(!sel||sel.isCollapsed||!sel.toString().trim()){p.querySelector('.hlmenu').classList.remove('on');return}
+    const r=sel.getRangeAt(0),art=p.querySelector('.article');
+    if(!art.contains(r.commonAncestorContainer))return;
+    const menu=p.querySelector('.hlmenu'),rect=r.getBoundingClientRect(),pr=p.getBoundingClientRect();
+    menu.style.left=Math.max(10,Math.min(pr.width-140,rect.left-pr.left))+'px';
+    menu.style.top=Math.max(60,rect.top-pr.top-44)+'px';
+    menu.classList.add('on');
+  });
+  p.querySelectorAll('.hlmenu button').forEach(b=>b.onclick=()=>{
+    const sel=window.getSelection();if(!sel||sel.isCollapsed)return;
+    const r=sel.getRangeAt(0),mark=document.createElement('mark');
+    mark.className='hl '+b.dataset.c;
+    try{r.surroundContents(mark)}catch(err){const f=r.extractContents();mark.appendChild(f);r.insertNode(mark)}
+    sel.removeAllRanges();p.querySelector('.hlmenu').classList.remove('on');
+  });
+}
+
+function buildDrawer(st){
+  const d=st.phone.querySelector('.dlist');
+  d.innerHTML=HEADINGS.map((h,i)=>`<button data-i="${i}">${i+1}. ${h}</button>`).join('');
+  d.querySelectorAll('button').forEach(b=>b.onclick=()=>{
+    st.page=+b.dataset.i;render(st);closeDrawer(st);
+    st.phone.querySelector('.article').scrollTop=0;
+  });
+}
+function openDrawer(st){st.phone.querySelector('.drawer').classList.add('on');st.phone.querySelector('.drawer-mask').classList.add('on')}
+function closeDrawer(st){st.phone.querySelector('.drawer').classList.remove('on');st.phone.querySelector('.drawer-mask').classList.remove('on')}
+function showHlTip(st){const a=st.phone.querySelector('.article');a.scrollTop=a.scrollHeight}
+</script>
+</body>
+</html>

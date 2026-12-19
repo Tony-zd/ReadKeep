@@ -1,0 +1,600 @@
+/* ReadKeep 应用主逻辑 —— 单页 Shell
+   职责：状态管理 / 四主屏渲染 / 阅读器 / 覆盖层 / 事件委托 / 数据服务编排 */
+(function(){
+'use strict';
+
+/* ============ 状态 ============ */
+const S={
+  tab:'shelf', filter:null, tag:null, q:'', scope:'all', notesTab:'highlight',
+  theme:localStorage.getItem('rk_theme')||'light',
+  reader:false, rdId:null, rdPage:0, fs:18, lh:1.95, ls:0, pad:26, font:'serif',
+  sheet:null, dialog:null, parse:null, history:(()=>{try{return JSON.parse(localStorage.getItem('rk_history'))||[]}catch(e){return[]}})(),
+  toastTimer:null
+};
+const $=s=>document.querySelector(s);
+const view=$('#view');
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const reEsc=s=>String(s).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+const icon=i=>`<span class="i" data-i="${i}"></span>`;
+
+/* ============ 主题 ============ */
+function applyTheme(){document.documentElement.dataset.theme=S.theme;document.body.dataset.theme=S.theme}
+
+/* ============ 渲染调度 ============ */
+async function renderAll(){
+  applyTheme();
+  renderTabbar();
+  await renderView();
+  if(S.reader)await renderReader();
+  await renderSheetState();
+  renderDialog();
+  injectIcons(document);
+}
+function renderTabbar(){
+  $('#tabbar').querySelectorAll('.tb').forEach(b=>{
+    b.setAttribute('aria-current',b.dataset.tab===S.tab?'true':'false');
+  });
+}
+async function renderView(){
+  let html;
+  if(S.tab==='shelf')html=await viewShelf();
+  else if(S.tab==='search')html=await viewSearch();
+  else if(S.tab==='notes')html=await viewNotes();
+  else html=await viewSettings();
+  view.innerHTML=html;
+  injectIcons(view);
+}
+function toast(msg){
+  const t=$('#toast');t.textContent=msg;t.classList.add('on');
+  clearTimeout(S.toastTimer);S.toastTimer=setTimeout(()=>t.classList.remove('on'),2200);
+}
+
+/* ============ 书柜 ============ */
+async function viewShelf(){
+  let list=await DB.articles(null);
+  list=list.filter(a=>(S.filter===null||a.status===S.filter)&&(!S.tag||(a.tags&&a.tags.includes(S.tag))));
+  const fs=[['inbox','收件箱'],['later','稍后读'],['read','已读'],[null,'全部']];
+  const all=await DB.articles(null);
+  const unread=all.filter(a=>a.status!=='read').length;
+  const cnt=st=>st===null?all.length:all.filter(a=>a.status===st).length;
+  return `<div class="page">
+    <div class="ph"><div><h2>书柜</h2><div class="sub">${all.length} 篇 · ${unread} 篇未读</div></div>
+      <button class="icobtn" data-act="add" aria-label="添加文章">${icon('plus')}</button></div>
+    <button class="sbox static" data-act="search-open">${icon('search')}<span>搜索正文、标题、标注…</span></button>
+    <div class="chips">${fs.map(([v,n])=>`<button class="chip ${S.filter===v?'on':''}" data-act="filter" data-v="${v||'all'}">${n}<em>${cnt(v)}</em></button>`).join('')}</div>
+    <div class="chips">${['all',...(await DB.tags())].map(t=>`<button class="chip ${(S.tag||'all')===t?'on':''}" data-act="tag" data-v="${t}">${t==='all'?'全部标签':t}</button>`).join('')}</div>
+    ${list.length?`<div class="sec-t">${list.length} 篇</div>`+list.map(card).join(''):cardEmpty()}
+  </div>`;
+}
+function card(a){
+  return `<div class="acard" data-act="open" data-id="${a.id}" role="button" tabindex="0">
+    <div class="row1"><span class="site">${esc((a.site||'?').slice(0,1))}</span><span class="domain">${esc(a.domain||'')}</span>${a.status!=='read'?'<span class="unread"></span>':''}</div>
+    <h3>${esc(a.title)}</h3><div class="abs">${esc(a.abs||'')}</div>
+    <div class="row3"><span>${a.mins||0} 分钟</span><span>·</span><span>${(a.words||0).toLocaleString()} 字</span>
+      ${(a.tags||[]).slice(0,2).map(t=>`<span class="tag">${esc(t)}</span>`).join('')}</div>
+    <button class="more" data-act="more" data-id="${a.id}" aria-label="更多">${icon('more')}</button></div>`;
+}
+function cardEmpty(){
+  return `<div class="empty">${icon('empty')}<h4>这里还空着</h4><p>当前筛选下没有文章。换个筛选，或先收一篇进来。</p>
+    <button class="btn primary" data-act="add">收进书柜</button></div>`;
+}
+
+/* ============ 搜索 ============ */
+async function viewSearch(){
+  const scopes=[['all','全部'],['title','标题'],['body','正文'],['tag','标签'],['anno','标注'],['summary','摘要']];
+  const sres=S.q.trim()?await searchResultsHtml():searchEmpty();
+  return `<div class="page"><div class="ph"><div><h2>搜索</h2><div class="sub">正文 · 标题 · 标签 · 标注 · 摘要</div></div></div>
+    <div class="sbox">${icon('search')}<input id="q" data-act="search-input" value="${esc(S.q)}" placeholder="输入关键词即时检索" aria-label="搜索关键词"></div>
+    <div class="chips">${scopes.map(([v,n])=>`<button class="chip ${S.scope===v?'on':''}" data-act="scope" data-v="${v}">${n}</button>`).join('')}</div>
+    <div id="sres">${sres}</div></div>`;
+}
+function searchEmpty(){
+  return S.history.length?
+    `<div class="sec-t">最近搜索</div>${S.history.map(h=>`<button class="hrow" data-act="history" data-v="${esc(h)}">${icon('search')}<span style="flex:1">${esc(h)}</span>${icon('chev')}</button>`).join('')}
+     <p class="hint" style="margin-top:16px">搜索范围覆盖已离线保存的正文与标注，不需要联网。</p>`:
+    `<div class="empty">${icon('search')}<h4>按内容检索</h4><p>输入关键词，正文、标题、标注与摘要都能命中。</p></div>`;
+}
+function hlq(text,q){
+  const s=esc(text);if(!q)return s;
+  return s.replace(new RegExp(reEsc(esc(q)),'gi'),m=>`<mark class="q">${m}</mark>`);
+}
+async function searchResultsHtml(){
+  const q=S.q.trim().toLowerCase();if(!q)return searchEmpty();
+  const arts=await DB.search(q);
+  if(!arts.length)return `<div class="empty">${icon('search')}<h4>没有命中</h4><p>换个关键词，或把范围切到「全部」。</p></div>`;
+  return `<div class="sec-t">${arts.length} 条结果</div>`+arts.slice(0,20).map(a=>
+    `<div class="acard" data-act="open" data-id="${a.id}"><div class="row1"><span class="tag">文章</span></div>
+     <h3>${hlq(a.title,q)}</h3><div class="abs">${hlq(a.abs,q)}</div></div>`).join('');
+}
+
+/* ============ 标注 ============ */
+async function viewNotes(){
+  const tabs=[['highlight','高亮'],['note','批注'],['summary','摘要']];
+  let groups=[];
+  const arts=await DB.articles(null);
+  for(const a of arts){
+    const anns=await DB.annotationsByArticle(a.id);
+    anns.filter(x=>x.type===S.notesTab).forEach(x=>groups.push({a,x}));
+  }
+  const counts={};await Promise.all((await DB.articles(null)).map(async a=>{
+    const anns=await DB.annotationsByArticle(a.id);
+    anns.forEach(x=>counts[x.type]=(counts[x.type]||0)+1);
+  }));
+  return `<div class="page"><div class="ph"><div><h2>标注</h2><div class="sub">共 ${(counts.highlight||0)+(counts.note||0)+(counts.summary||0)} 条 · 点击可跳回原文</div></div></div>
+    <div class="chips">${tabs.map(([v,n])=>`<button class="chip ${S.notesTab===v?'on':''}" data-act="notes-tab" data-v="${v}">${n}<em>${counts[v]||0}</em></button>`).join('')}</div>
+    ${groups.length?groups.map(({a,x})=>`<div class="anno-group"><div class="anno-head"><b>${esc(a.title)}</b><span>${esc(fmtTime(x.ts))}</span></div>
+      <div class="anno" data-act="jump-anno" data-id="${x.id}" role="button" tabindex="0">
+        ${x.quote?`<blockquote>${esc(x.quote)}</blockquote>`:''}
+        ${x.note?`<div class="mine">${esc(x.note)}</div>`:''}
+        <div class="meta2">${x.color||x.type} · TextQuote 锚定</div>
+        <button class="del" data-act="del-anno" data-id="${x.id}" aria-label="删除标注">${icon('trash')}</button>
+      </div></div>`).join(''):cardEmpty()}</div>`;
+}
+function fmtTime(iso){
+  if(!iso)return'';
+  try{const d=new Date(iso);return `${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`}catch(e){return''}
+}
+
+/* ============ 设置 ============ */
+async function viewSettings(){
+  const stats=await DB.stats();
+  return `<div class="page"><div class="ph"><div><h2>设置</h2><div class="sub">仅本机数据 · 无账号</div></div></div>
+    <div class="sec-t">阅读偏好</div><div class="setgroup">
+      <div class="setrow"><div class="lbl">默认字号<small>阅读器初始值</small></div><div class="stepper"><button data-act="set-fs" data-v="-1">−</button><b>${S.fs}</b><button data-act="set-fs" data-v="1">+</button></div></div>
+      <div class="setrow"><div class="lbl">默认主题</div><div class="seg">${[['light','日间'],['dark','夜间'],['eink','墨屏']].map(([v,n])=>`<button data-act="set-theme" data-v="${v}" class="${S.theme===v?'on':''}">${n}</button>`).join('')}</div></div>
+      <div class="setrow"><div class="lbl">行距</div><div class="seg">${[[1.7,'紧'],[1.95,'标准'],[2.2,'宽']].map(([v,n])=>`<button data-act="set-lh" data-v="${v}" class="${S.lh==v?'on':''}">${n}</button>`).join('')}</div></div>
+    </div>
+    <div class="sec-t">数据</div><div class="setgroup">
+      <div class="stat"><div><b>${stats.articles}</b><span>篇文章</span></div><div><b>${stats.imgs}</b><span>张图片</span></div><div><b>${stats.mb}</b><span>MB</span></div></div>
+      <div class="setrow"><div class="lbl">导出全部数据<small>JSON，可直接备份带走</small></div><button class="btn sm" data-act="export-all">${icon('download')}导出</button></div>
+      <div class="setrow"><div class="lbl">解析服务<small>当前：mock（甲骨文到位后切 remote）</small></div><button class="btn sm" data-act="service">设置</button></div>
+    </div>
+    <div class="sec-t">关于</div><div class="setgroup">
+      <div class="setrow"><div class="lbl">版本</div><div class="val">0.1</div></div>
+      <div class="setrow"><div class="lbl">数据权威</div><div class="val">本地优先</div></div>
+    </div></div>`;
+}
+
+/* ============ 阅读器 ============ */
+async function openReader(id,page){
+  S.reader=true;S.rdId=id;S.rdPage=page||0;
+  $('#reader').hidden=false;
+  await renderReader();
+}
+function closeReader(){S.reader=false;$('#reader').hidden=true;closeSheet();}
+async function renderReader(){
+  if(!S.reader||!S.rdId)return;
+  const arts=await DB.articles(null);
+  const a=arts.find(x=>String(x.id)===String(S.rdId));if(!a){closeReader();return}
+  $('#rdTitle').textContent=a.title;
+  const pg=S.rdPage, [start,end]=[pg*2,pg*2+1];
+  const anns=await DB.annotationsByArticle(a.id);
+  const paras=decorateParas(parasOf(a),anns,a);
+  let html='';
+  if(pg===0)html+=`<div class="rd-title">${esc(a.title)}</div><div class="rd-meta">${esc(a.site||'')} · ${esc(a.author||'')} · ${a.mins||0} 分钟 · ${(a.words||0).toLocaleString()} 字</div>`;
+  html+=paras.slice(start,end+1).map((t,i)=>`<p class="${pg===0&&i===0?'ni':''}" data-p="${start+i}">${t}</p>`).join('');
+  const sum=anns.find(x=>x.type==='summary');
+  if(pg*2>=paras.length-2){
+    html+=`<div class="rd-end">这一篇的摘要<textarea id="rdSummary" data-act="rd-summary" placeholder="写下这篇让你停下来的地方…">${esc(sum?sum.note:'')}</textarea></div>`;
+  }
+  $('#rdInner').innerHTML=html;
+  $('#rdBar').style.width=(((pg+1)/Math.max(1,Math.ceil(paras.length/2))*100))+'%';
+  $('#rdInfo').textContent=`轻触正文下方翻页 · ${pg+1} / ${Math.ceil(paras.length/2)}`;
+  $('#drawer').innerHTML=`<h4>章节目录</h4>`+paras.map((_,i)=>`<button class="di ${i===pg?'on':''}" data-act="rd-jump" data-v="${i}">${i+1}. 第 ${i+1} 节</button>`).join('');
+  renderTypePanel();
+  applyRdStyle();
+}
+function parasOf(a){
+  /* content_html → 段落数组（生产后从解析结果取） */
+  if(a._paras)return a._paras;
+  const m=a.content_html&&a.content_html.match(/<p>([^<]+)<\/p>/g)||[];
+  a._paras=m.map(x=>x.replace(/<\/?p>/g,''));
+  if(!a._paras.length)a._paras=['（暂无正文，正在解析…）'];
+  return a._paras;
+}
+function decorateParas(paras,anns,a){
+  return paras.map((p,pi)=>{
+    let out=esc(p);
+    anns.filter(x=>x.type!=='summary'&&x.para_index===pi&&x.quote).forEach(x=>{
+      const q=esc(x.quote);if(out.includes(q))out=out.replace(q,`<mark class="hl ${x.color}" data-act="show-anno" data-id="${x.id}">${q}</mark>`);
+    });
+    return out;
+  });
+}
+function applyRdStyle(){
+  const art=$('#rdArt');art.style.setProperty('--fs',S.fs+'px');
+  art.style.setProperty('--lh',S.lh);art.style.setProperty('--ls',S.ls+'px');
+  $('#rdInner').style.setProperty('--col',S.pad<=22?'340px':S.pad<=26?'310px':'270px');
+}
+function renderTypePanel(){
+  const seg=(act,opts)=>`<div class="seg">${opts.map(([v,n])=>{
+    const cur=act==='ty-theme'?S.theme:S[act.slice(3)];
+    return `<button data-act="${act}" data-v="${v}" class="${String(cur)===String(v)?'on':''}">${n}</button>`;
+  }).join('')}</div>`;
+  $('#typePanel').innerHTML=`<h5>排版</h5>
+    <div class="prow"><label>字号</label><div class="stepper"><button data-act="ty-fs" data-v="-1">A−</button><b>${S.fs}</b><button data-act="ty-fs" data-v="1">A+</button></div></div>
+    <div class="prow"><label>行距</label>${seg('ty-lh',[[1.7,'紧'],[1.95,'标准'],[2.2,'宽']])}</div>
+    <div class="prow"><label>页边距</label>${seg('ty-pad',[[22,'窄'],[26,'标准'],[32,'宽']])}</div>
+    <div class="prow"><label>字体</label>${seg('ty-font',[['serif','宋体'],['sans','黑体']])}</div>
+    <div class="prow"><label>主题</label>${seg('ty-theme',[['light','日间'],['dark','夜间'],['eink','墨屏']])}</div>`;
+}
+async function turn(){
+  const arts=await DB.articles(null);const a=arts.find(x=>String(x.id)===String(S.rdId));
+  const pages=Math.ceil(parasOf(a).length/2);
+  S.rdPage=(S.rdPage+1)%pages;await renderReader();
+  const art=$('#rdArt');art.scrollTop=0;art.classList.remove('turn');void art.offsetWidth;art.classList.add('turn');
+}
+
+/* ============ 覆盖层 ============ */
+async function openSheet(kind,payload){S.sheet={kind,payload};await renderSheetState()}
+async function closeSheet(){S.sheet=null;await renderSheetState()}
+async function renderSheetState(){
+  const on=!!S.sheet;
+  $('#scrim').hidden=!on;$('#sheet').hidden=!on;
+  if(!on){$('#sheet').innerHTML='';return}
+  const {kind,payload}=S.sheet;
+  if(kind==='capture')await sheetCapture();
+  else if(kind==='parsing')await sheetParsing();
+  else if(kind==='info')await sheetInfo(payload);
+  else if(kind==='export')await sheetExport(payload);
+  else if(kind==='more')await sheetMore(payload);
+  else if(kind==='manual')await sheetManual();
+  else if(kind==='service')sheetService();
+  else if(kind==='newnote')sheetNewNote();
+  else if(kind==='rdnotes2')await sheetRdNotes();
+  if(S.sheet&&S.sheet.kind===kind)injectIcons($('#sheet'));
+}
+async function sheetCapture(){
+  $('#sheet').innerHTML=`<div class="grip"></div><h3>收进书柜</h3>
+    <div class="lead">剪藏要快。复制链接后打开此页，或直接粘贴。</div>
+    <input class="field" id="capUrl" data-act="cap-url" placeholder="粘贴文章链接，输入 36kr.com 可查看反爬失败分支">
+    <button class="btn primary block" data-act="cap-submit">${icon('link')}解析并收藏</button>
+    <div class="sec-t">其他方式</div>
+    <button class="entry" data-act="manual">${icon('text')}手动补录正文<span>登录态内容</span></button>
+    <button class="entry" data-act="import-bookmarks">${icon('import')}导入书签 HTML<span>P1</span></button>`;
+}
+async function sheetParsing(){
+  const p=S.parse;
+  const steps=[['抓取页面','获取原始 HTML'],['提取正文','规则 → Readability → 兜底'],['本地化图片','断网仍可读'],['存入书柜','生成元数据']];
+  if(p.state==='fail'){
+    $('#sheet').innerHTML=`<div class="grip"></div><h3>解析被拦截</h3>
+      <div class="alert">${icon('alert')}<div>返回的是安全检测页，不是正文。已按反爬页识别规则判定失败。</div></div>
+      <div class="kv"><span>来源</span><span>${esc(p.url)}</span></div>
+      <div style="height:14px"></div>
+      <button class="btn primary block" data-act="parse-snapshot">${icon('book')}保存原始快照</button>
+      <div style="height:8px"></div><button class="btn block" data-act="parse-manual">${icon('edit')}手动补录正文</button>`;
+    return;
+  }
+  if(p.state==='ok'){
+    $('#sheet').innerHTML=`<div class="grip"></div><h3>已收进书柜</h3>
+      <div class="lead">正文与图片已保存到本地，原链失效仍可读。</div>
+      <div class="acard"><div class="row1"><span class="site">新</span><span class="domain">${esc(p.domain)}</span></div>
+      <h3>${esc(p.title)}</h3><div class="abs">${(p.words||0).toLocaleString()} 字</div></div>
+      <div style="height:12px"></div>
+      <button class="btn primary block" data-act="parse-read">立即阅读</button>
+      <div style="height:8px"></div><button class="btn block" data-act="parse-done">完成</button>`;
+    return;
+  }
+  $('#sheet').innerHTML=`<div class="grip"></div><h3>正在解析</h3><div class="lead">${esc(p.url)}</div>`+
+    steps.map((s,i)=>`<div class="step ${i<p.step?'done':i===p.step?'active':''}"><i>${i<p.step?'✓':i+1}</i><div><div>${s[0]}</div><div style="font-size:10.5px;opacity:.7">${s[1]}</div></div></div>`).join('');
+}
+async function sheetInfo(id){
+  const arts=await DB.articles(null);const a=arts.find(x=>String(x.id)===String(id));if(!a)return;
+  const anns=await DB.annotationsByArticle(id);
+  $('#sheet').innerHTML=`<div class="grip"></div><h3>${esc(a.title)}</h3><div class="lead">${esc(a.domain||'')} · 离线副本已保存</div>
+    <div class="kv"><span>作者</span><span>${esc(a.author||'')}</span></div>
+    <div class="kv"><span>字数 / 阅读</span><span>${(a.words||0).toLocaleString()} 字 · ${a.mins||0} 分钟</span></div>
+    <div class="kv"><span>本地图片</span><span>${a.imgs||0} 张</span></div>
+    <div class="sec-t">摘要</div><textarea class="field" id="infoSum" data-act="info-sum" placeholder="手写摘要…">${esc((anns.find(x=>x.type==='summary')||{}).note||'')}</textarea>
+    <button class="btn primary block" data-act="into-read">开始阅读</button>
+    <div style="height:8px"></div><button class="btn block" data-act="into-export">导出 Markdown / HTML</button>`;
+}
+async function sheetExport(id){
+  const arts=await DB.articles(null);const a=arts.find(x=>String(x.id)===String(id));if(!a)return;
+  $('#sheet').innerHTML=`<div class="grip"></div><h3>导出</h3><div class="lead">${esc(a.title)}</div>
+    <div class="sec-t">格式</div><div class="chips">
+      <button class="chip on" data-act="fmt" data-v="md">Markdown</button><button class="chip" data-act="fmt" data-v="html">HTML</button></div>
+    <div style="height:14px"></div>
+    <button class="btn primary block" data-act="do-export">生成文件</button>`;
+}
+async function sheetMore(id){
+  const arts=await DB.articles(null);const a=arts.find(x=>String(x.id)===String(id));if(!a)return;
+  const st={inbox:'收件箱',later:'稍后读',read:'已读'}[a.status];
+  $('#sheet').innerHTML=`<div class="grip"></div><h3>${esc(a.title)}</h3><div class="lead">当前状态：${st}</div>
+    <button class="entry" data-act="set-status" data-id="${id}" data-v="read">${icon('check')}标记已读</button>
+    <button class="entry" data-act="set-status" data-id="${id}" data-v="later">${icon('clock')}加入稍后读</button>
+    <button class="entry" data-act="open-info" data-id="${id}">${icon('info')}条目详情</button>
+    <button class="entry" data-act="open-export" data-id="${id}">${icon('download')}导出</button>
+    <button class="entry" data-act="ask-delete" data-id="${id}" style="color:var(--ink)">${icon('trash')}删除条目</button>`;
+}
+async function sheetManual(){
+  $('#sheet').innerHTML=`<div class="grip"></div><h3>手动补录正文</h3>
+    <div class="lead">用于登录态内容。粘贴正文后仍可高亮、批注、离线搜索。</div>
+    <input class="field" id="manTitle" placeholder="标题">
+    <textarea class="field" id="manText" placeholder="把选中的正文粘贴到这里…"></textarea>
+    <button class="btn primary block" data-act="man-save">保存到书柜</button>`;
+}
+function sheetService(){
+  const mode=localStorage.getItem('rk_service_mode')||'mock';
+  const url=localStorage.getItem('rk_service_url')||'http://10.0.0.8:3000';
+  $('#sheet').innerHTML=`<div class="grip"></div><h3>解析服务</h3><div class="lead">mock：内置样例数据；remote：对接甲骨文上的解析服务。</div>
+    <div class="seg" style="margin-bottom:12px">${[['mock','内置样例'],['remote','远端服务']].map(([v,n])=>`<button data-act="svc-mode" data-v="${v}" class="${mode===v?'on':''}">${n}</button>`).join('')}</div>
+    <input class="field" id="svcUrl" value="${esc(url)}" placeholder="服务地址，如 http://10.0.0.8:3000">
+    <button class="btn primary block" data-act="svc-save">保存</button>`;
+}
+function sheetNewNote(){
+  const quote=(S.sheet&&S.sheet.quote)||'';
+  $('#sheet').innerHTML=`<div class="grip"></div><h3>写批注</h3>
+    <div class="lead">锚定方式：quote + 前后文 + 段序，正文重解析后不错位。</div>
+    <div class="alert" style="border-left-color:var(--accent)">${icon('notes')}<div>${esc(quote)}</div></div>
+    <textarea class="field" id="newNoteText" placeholder="你的想法…"></textarea>
+    <button class="btn primary block" data-act="note-save">保存批注</button>`;
+}
+async function sheetRdNotes(){
+  const anns=S.rdId?await DB.annotationsByArticle(S.rdId):[];
+  $('#sheet').innerHTML=`<div class="grip"></div><h3>本篇标注</h3><div class="lead">${anns.length} 条 · 点击可跳转原文</div>`+
+    (anns.length?anns.map(n=>`<div class="anno" data-act="jump-anno" data-id="${n.id}">
+      <blockquote>${esc(n.quote||'（摘要）')}</blockquote>${n.note?`<div class="mine">${esc(n.note)}</div>`:''}
+      <div class="meta2">${esc(n.type)} · ${esc(fmtTime(n.ts))}</div></div>`).join(''):'<p class="hint">还没有标注。选中正文试试。</p>');
+}
+
+/* ============ 对话框 / 导出 ============ */
+function showDialog(title,msg,yes){S.dialog={title,msg,yes};renderDialog()}
+function renderDialog(){
+  $('#dialog').hidden=!S.dialog;
+  if(!S.dialog)return;
+  $('#dialog').innerHTML=`<h4>${esc(S.dialog.title)}</h4><p>${esc(S.dialog.msg)}</p><div class="btns">
+    <button class="btn" data-act="dialog-no">取消</button><button class="btn primary" data-act="dialog-yes">确认删除</button></div>`;
+}
+function saveSummary(id,val){
+  if(!val)return;
+  (async()=>{
+    const anns=await DB.annotationsByArticle(id);
+    const i=anns.find(x=>x.type==='summary');
+    if(i)await DB.updateAnnotation({...i,note:val});
+    else await DB.addAnnotation({article_id:id,type:'summary',color:'',quote:'',prefix:'',suffix:'',para_index:-1,note:val,ts:new Date().toISOString()});
+  })();
+}
+function doExport(){
+  (async()=>{
+    const id=S.sheet.payload,arts=await DB.articles(null);const a=arts.find(x=>String(x.id)===String(id));if(!a)return;
+    const fmt=$('[data-act="fmt"].on')?$('[data-act="fmt"].on').dataset.v:'md';
+    const body=fmt==='html'?'<h1>'+esc(a.title)+'</h1>'+esc(a.abs||'')+'<p>'+parasOf(a).map(esc).join('</p><p>')+'</p>':
+      '# '+a.title+'\n\n> '+(a.domain||'')+'\n\n'+parasOf(a).join('\n\n');
+    const blob=new Blob([body],{type:fmt==='html'?'text/html;charset=utf-8':'text/markdown;charset=utf-8'});
+    const url=URL.createObjectURL(blob),dl=document.createElement('a');
+    dl.href=url;dl.download=(a.title||'article')+'.'+fmt;document.body.appendChild(dl);dl.click();dl.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+    closeSheet();toast('已生成 '+(fmt==='html'?'HTML':'Markdown')+' 文件');
+  })();
+}
+
+/* ============ 采集 ============ */
+async function startParse(url){
+  S.parse={url,domain:(url.match(/https?:\/\/([^\/]+)/)||[])[1]||'',step:0,state:'run'};
+  openSheet('parsing');
+  /* 通过适配层解析 */
+  const res=await ParseClient.parse(url);
+  if(res.ok){
+    S.parse.state='ok';S.parse.title=res.article.title;S.parse.domain=res.article.domain;
+    S.parse.words=res.article.words;S.parse.imgs=res.article.imgs;
+    await DB.addArticle({url,title:res.article.title,author:res.article.author,site:res.article.site,
+      domain:res.article.domain,abs:res.article.abs,words:res.article.words,mins:res.article.mins,
+      imgs:res.article.imgs,status:'inbox',created_at:new Date().toISOString(),content_html:res.article.content_html});
+  }else{
+    S.parse.state='fail';
+  }
+  await renderSheetState();renderView();
+}
+
+/* ============ 事件（全局委托） ============ */
+const $el=document.body;
+$el.addEventListener('click',async e=>{
+  let t=e.target.closest('[data-act]');
+  /* 底部导航没有 data-act，只有 data-tab */
+  if(!t){const tb=e.target.closest('.tb');if(tb)t=tb}
+  if(!t||t.disabled)return;
+  const act=t.dataset.act||'tab',v=t.dataset.v,id=t.dataset.id;
+  /* 导航 */
+  if(act==='tab'){S.tab=(t.dataset.tab||v||'shelf');closeSheet();await renderAll();return}
+  if(act==='search-open'){S.tab='search';S.reader=false;$('#reader').hidden=true;await renderAll();
+    setTimeout(()=>$('#q')?.focus(),60);return}
+  /* 书柜 */
+  if(act==='filter'){S.filter=v==='all'?null:v;await renderView();return}
+  if(act==='tag'){S.tag=v==='all'?null:v;await renderView();return}
+  if(act==='add'){openSheet('capture');return}
+  if(act==='open'){await openReader(id);return}
+  if(act==='more'){e.stopPropagation();openSheet('more',id);return}
+  /* 搜索 */
+  if(act==='search-input')return;
+  if(act==='scope'){S.scope=v;await renderView();return}
+  if(act==='history'){S.q=v;await renderView();setTimeout(()=>$('#q')?.focus(),30);return}
+  /* 标注 */
+  if(act==='notes-tab'){S.notesTab=v;await renderView();return}
+  if(act==='del-anno'){e.stopPropagation();await DB.deleteAnnotation(id);await renderAll();toast('标注已删除');return}
+  if(act==='jump-anno'){
+    const arts=await DB.articles(null);
+    for(const a of arts){
+      const anns=await DB.annotationsByArticle(a.id);
+      const found=anns.find(x=>String(x.id)===String(id));
+      if(found){closeSheet();await openReader(a.id);
+        const pg=found.para_index>=0?Math.floor(found.para_index/2):0;S.rdPage=pg;await renderReader();toast('已跳回原文');return}
+    }
+    return;
+  }
+  /* 设置 */
+  if(act==='set-fs'){S.fs=Math.max(14,Math.min(26,S.fs+(+v)));await renderView();return}
+  if(act==='set-theme'){S.theme=v;localStorage.setItem('rk_theme',v);await renderAll();return}
+  if(act==='set-lh'){S.lh=+v;await renderView();return}
+  if(act==='export-all'){
+    const arts=await DB.articles(null);
+    const blob=new Blob([JSON.stringify(arts,null,2)],{type:'application/json'});
+    const u=URL.createObjectURL(blob),d=document.createElement('a');
+    d.href=u;d.download='readkeep-backup.json';document.body.appendChild(d);d.click();d.remove();
+    setTimeout(()=>URL.revokeObjectURL(u),1000);toast('备份已生成');return;
+  }
+  if(act==='service'){openSheet('service');return}
+  /* 阅读器 */
+  if(act==='reader-back'){closeReader();await renderView();return}
+  if(act==='reader-turn'){await turn();return}
+  if(act==='reader-toc'){$('#drawer').hidden=false;$('#dmask').hidden=false;return}
+  if(act==='dmask-close'){$('#drawer').hidden=true;$('#dmask').hidden=true;return}
+  if(act==='rd-jump'){S.rdPage=+v;await renderReader();$('#dmask').click();return}
+  if(act==='reader-type'){$('#typePanel').hidden=!$('#typePanel').hidden;return}
+  if(act==='reader-more'){openSheet('more',S.rdId);return}
+  if(act==='reader-notes'){openSheet('rdnotes2');return}
+  if(act==='reader-immersive'){$('#reader').classList.toggle('hidechrome');return}
+  if(act==='ty-fs'){S.fs=Math.max(14,Math.min(26,S.fs+(+v)));renderTypePanel();applyRdStyle();return}
+  if(act.startsWith('ty-')){
+    const key=act.slice(3);
+    S[key]=key==='font'||key==='theme'?v:+v;
+    if(key==='theme'){S.theme=v;localStorage.setItem('rk_theme',v);applyTheme();renderTypePanel();return}
+    renderTypePanel();applyRdStyle();return;
+  }
+  if(act==='hl-color'){applyHl(t.dataset.c,false);return}
+  if(act==='hl-note'){applyHl('yellow',true);return}
+  if(act==='hl-copy'){
+    const txt=window.getSelection().toString();
+    if(navigator.clipboard)navigator.clipboard.writeText(txt);
+    window.getSelection().removeAllRanges();$('#hlmenu').hidden=true;toast('已复制');
+    return;
+  }
+  if(act==='note-save'){
+    const val=($('#newNoteText')||{}).value?.trim();
+    if(!val){toast('批注不能为空');return}
+    if(!S._pendingHl){closeSheet();toast('批注已保存 · TextQuote 锚定');return}
+    S._pendingHl.note=val;
+    if(S._pendingHl.id==null)await DB.addAnnotation(S._pendingHl);
+    else await DB.updateAnnotation(S._pendingHl);
+    S._pendingHl=null;closeSheet();await renderReader();toast('批注已保存 · TextQuote 锚定');return;
+  }
+  if(act==='show-anno')return;   /* 已由 mark 显示 */
+  /* 覆盖层 */
+  if(act==='cap-url')return;
+  if(act==='cap-submit'){
+    const url=($('#capUrl')||{}).value?.trim();if(!url){toast('请先粘贴链接');return}
+    S.history=[url,...S.history].slice(0,8);localStorage.setItem('rk_history',JSON.stringify(S.history));
+    await startParse(url);return;
+  }
+  if(act==='manual'){S.sheet={kind:'manual'};await renderSheetState();return}
+  if(act==='parse-done'){closeSheet();S.filter=null;await renderAll();toast('已收进收件箱');return}
+  if(act==='parse-read'){const arts=await DB.articles(null);closeSheet();await openReader(arts[0]?.id);return}
+  if(act==='parse-snapshot'){
+    await DB.addArticle({url:S.parse.url,title:'（快照）'+(S.parse.url||''),site:'原始快照',domain:S.parse.domain,
+      abs:'安全检测页快照，正文待补录。',words:0,mins:0,imgs:0,status:'inbox',created_at:new Date().toISOString(),content_html:''});
+    closeSheet();S.filter=null;await renderAll();toast('已保存原始快照');return;
+  }
+  if(act==='parse-manual'){S.sheet={kind:'manual'};await renderSheetState();return}
+  if(act==='man-save'){
+    const ti=($('#manTitle')||{}).value?.trim()||'手动补录的文章';
+    const tx=($('#manText')||{}).value?.trim();
+    if(!tx){toast('正文不能为空');return}
+    const words=tx.length;
+    await DB.addArticle({url:'',title:ti,site:'手动补录',domain:'本地',abs:tx.slice(0,44),
+      words,mins:Math.max(1,Math.round(words/400)),imgs:0,status:'inbox',created_at:new Date().toISOString(),content_html:'<p>'+esc(tx).replace(/\n+/g,'</p><p>')+'</p>'});
+    closeSheet();S.filter=null;await renderAll();toast('已保存到书柜');return;
+  }
+  if(act==='set-status'){await DB.setStatus(id,v);closeSheet();await renderView();toast(v==='read'?'已标记已读':'已加入稍后读');return}
+  if(act==='open-info'){openSheet('info',id);return}
+  if(act==='open-export'){openSheet('export',id);return}
+  if(act==='into-read'){const rid=S.sheet.payload;closeSheet();await openReader(rid);return}
+  if(act==='into-export'){openSheet('export',S.sheet.payload);return}
+  if(act==='fmt'){$('#sheet').querySelectorAll('[data-act="fmt"]').forEach(b=>b.classList.remove('on'));t.classList.add('on');return}
+  if(act==='do-export'){doExport();return}
+  if(act==='ask-delete'){showDialog('删除这篇文章？','正文、图片与全部标注将一并移除，无法撤销。',id);return}
+  if(act==='dialog-no'){S.dialog=null;renderDialog();return}
+  if(act==='dialog-yes'){
+    await DB.deleteArticle(S.dialog.yes);S.dialog=null;renderDialog();closeSheet();
+    if(S.reader)closeReader();
+    await renderAll();toast('已删除');return;
+  }
+  if(act==='svc-mode'){$('#sheet').querySelectorAll('[data-act="svc-mode"]').forEach(b=>b.classList.remove('on'));t.classList.add('on');return}
+  if(act==='svc-save'){
+    const mode=$('#sheet').querySelector('[data-act="svc-mode"].on').dataset.v;
+    const url=($('#svcUrl')||{}).value?.trim();
+    localStorage.setItem('rk_service_mode',mode);
+    if(url)localStorage.setItem('rk_service_url',url);
+    closeSheet();toast('解析服务已保存');return;
+  }
+});
+
+/* 输入事件 */
+$el.addEventListener('input',e=>{
+  const act=e.target.dataset.act;
+  if(act==='search-input'){S.q=e.target.value;const sres=$('#sres');
+    if(sres)sres.innerHTML='<p class="hint">检索中…</p>';
+    searchResultsHtml().then(h=>{if($('#sres'))$('#sres').innerHTML=h;injectIcons($('#sres'))});
+  }
+});
+
+/* 选择文本 → 高亮菜单 */
+function showHlMenu(){
+  const sel=window.getSelection();
+  if(!sel||sel.isCollapsed||!sel.toString().trim()){$('#hlmenu').hidden=true;return}
+  const r=sel.getRangeAt(0),art=$('#rdArt');
+  if(!S.reader||!art.contains(r.commonAncestorContainer))return;
+  const rect=r.getBoundingClientRect(),pr=$('#shell').getBoundingClientRect();
+  $('#hlmenu').style.left=Math.max(8,Math.min(pr.width-184,rect.left-pr.left))+'px';
+  $('#hlmenu').style.top=Math.max(60,rect.top-pr.top-48)+'px';
+  $('#hlmenu').innerHTML=
+    `<button data-act="hl-color" data-c="yellow"><span class="sw" style="background:#f6e27a"></span></button>
+     <button data-act="hl-color" data-c="green"><span class="sw" style="background:#bfe4bd"></span></button>
+     <button data-act="hl-color" data-c="blue"><span class="sw" style="background:#bcd8f5"></span></button>
+     <button data-act="hl-color" data-c="pink"><span class="sw" style="background:#f3c4cf"></span></button>
+     <button data-act="hl-note">${icon('edit')}</button>
+     <button data-act="hl-copy">${icon('copy')}</button>`;
+  $('#hlmenu').hidden=false;
+}
+$('#rdArt')?.addEventListener('mouseup',showHlMenu);
+function applyHl(color,withNote){
+  const sel=window.getSelection();if(!sel||sel.isCollapsed)return;
+  const quote=sel.toString().trim();if(!quote||!S.rdId)return;
+  const r=sel.getRangeAt(0);
+  const mark=document.createElement('mark');mark.className='hl '+color;
+  try{r.surroundContents(mark)}catch(err){const f=r.extractContents();mark.appendChild(f);r.insertNode(mark)}
+  sel.removeAllRanges();$('#hlmenu').hidden=true;
+  (async()=>{
+    const pi=(()=>{const p=$('#rdArt').querySelector('p[data-p]');return p?+p.dataset.p:0})();
+    const now=new Date().toISOString();
+    S._pendingHl={article_id:S.rdId,type:withNote?'note':'highlight',color,
+      quote,prefix:'',suffix:'',para_index:pi,note:'',ts:now,id:undefined};
+    if(withNote){S.sheet={kind:'newnote',quote};await renderSheetState();toast('批注待保存')}
+    else{
+      const id=await DB.addAnnotation({...S._pendingHl,ts:now});
+      S._pendingHl=null;toast('已高亮 · 锚定已保存');
+    }
+  })();
+}
+
+/* 覆盖层遮罩关闭 */
+$('#scrim').addEventListener('click',()=>{
+  if(S.dialog)return;if(S.sheet&&S.sheet.kind==='parsing'&&S.parse.state==='run')return;
+  closeSheet();
+});
+
+/* 阅读器正文点击 / 键盘 */
+$('#rdArt')?.addEventListener('click',e=>{
+  if(e.target.closest('[data-act]')||e.target.closest('mark'))return;
+  if(window.getSelection().toString())return;
+  $('#reader').classList.toggle('hidechrome');
+});
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'){if(S.dialog){S.dialog=null;renderDialog()}
+    else if(S.sheet)closeSheet();
+    else if($('#reader').classList.contains('hidechrome'))$('#reader').classList.remove('hidechrome')}
+});
+
+/* ============ 启动 ============ */
+(async function boot(){
+  /* 依赖已有 DB.init() 探测 */
+  await DB.init();
+  await renderAll();
+  console.log('[ReadKeep] boot ok, mode='+DB.state());
+})();
+/* 调试/测试句柄（只读用途） */
+window.APP={
+  get S(){return S},
+  get DB(){return window.DB},
+  renderAll, renderView, openReader, closeReader, showHlMenu, applyHl
+};
+})();

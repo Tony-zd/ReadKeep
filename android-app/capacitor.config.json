@@ -1,0 +1,14 @@
+{
+  "appId": "com.readkeep.app",
+  "appName": "ReadKeep",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https",
+    "hostname": "app.readkeep.local",
+    "cleartext": true
+  },
+  "android": {
+    "allowMixedContent": true,
+    "minSdk": 26
+  }
+}

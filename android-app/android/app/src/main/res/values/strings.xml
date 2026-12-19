@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">ReadKeep</string>
+    <string name="title_activity_main">ReadKeep</string>
+    <string name="package_name">com.readkeep.app</string>
+    <string name="custom_url_scheme">com.readkeep.app</string>
+</resources>
