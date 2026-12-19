@@ -13,7 +13,14 @@ html = (www / "index.html").read_text(encoding="utf-8")
 java = (root / "android-app" / "android" / "app" / "src" / "main" / "java" /
         "com" / "readkeep" / "app" / "MainActivity.java").read_text(encoding="utf-8")
 assert "addJavascriptInterface" in java and "setReaderSelectionActive" in java, "MainActivity 未暴露选区桥接"
-assert "startActionMode" in java and "if (readerSelectionActive) return null;" in java, "MainActivity 未拦截系统 ActionMode"
+webview_java = (root / "android-app" / "android" / "app" / "src" / "main" / "java" /
+                "com" / "readkeep" / "app" / "ReaderWebView.java").read_text(encoding="utf-8")
+layout = (root / "android-app" / "android" / "app" / "src" / "main" / "res" /
+          "layout" / "capacitor_bridge_layout_main.xml").read_text(encoding="utf-8")
+assert "extends CapacitorWebView" in webview_java, "ReaderWebView 未继承 CapacitorWebView"
+assert "startActionMode(ActionMode.Callback callback, int type)" in webview_java, "ReaderWebView 未拦截 ActionMode 重载"
+assert "if (selectionMenuSuppressed) return null;" in webview_java, "ReaderWebView 未启用抑制开关"
+assert "com.readkeep.app.ReaderWebView" in layout, "Capacitor 布局未替换为 ReaderWebView"
 for tag in ('css/tokens.css', 'css/app.css', 'js/icons.js', 'js/db.js', 'js/parse.js', 'js/app.js'):
     html = html.replace(f'"{tag}"', f'"{base}{tag}"')
 
@@ -55,6 +62,8 @@ const out=[];const ok=(n,c)=>out.push((c?'PASS':'FAIL')+' '+n);
       ok('native selection flag on', nativeFlag===true);
       ok('highlight has 4 colors', qa('#hlmenu [data-act="hl-color"]').length===4);
       ok('highlight has note and copy', !!q('#hlmenu [data-act="hl-note"]') && !!q('#hlmenu [data-act="hl-copy"]'));
+      ok('menu uses token surface', getComputedStyle(q('#hlmenu')).backgroundColor!=='rgb(32, 36, 43)');
+      ok('menu has swatch group', !!q('#hlmenu .hl-swatches') && !!q('#hlmenu .hl-div'));
       const mrect=q('#hlmenu').getBoundingClientRect();
       ok('highlight menu in viewport', mrect.left>=0 && mrect.right<=window.innerWidth);
       q('#hlmenu [data-c="yellow"]').click(); await sleep(160);

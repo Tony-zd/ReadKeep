@@ -576,12 +576,17 @@ function showHlMenu(){
   S._hlQuote=quote;
 
   menu.innerHTML=
-    `<button data-act="hl-color" data-c="yellow" title="黄色高亮"><span class="sw" style="background:#f6e27a"></span><small>黄</small></button>
-     <button data-act="hl-color" data-c="green" title="绿色高亮"><span class="sw" style="background:#bfe4bd"></span><small>绿</small></button>
-     <button data-act="hl-color" data-c="blue" title="蓝色高亮"><span class="sw" style="background:#bcd8f5"></span><small>蓝</small></button>
-     <button data-act="hl-color" data-c="pink" title="粉色高亮"><span class="sw" style="background:#f3c4cf"></span><small>粉</small></button>
-     <button data-act="hl-note" class="hl-x" title="写批注">${icon('edit')}<small>批注</small></button>
-     <button data-act="hl-copy" class="hl-x" title="复制选中文字">${icon('copy')}<small>复制</small></button>`;
+    `<div class="hl-swatches" role="group" aria-label="高亮颜色">
+       <button class="hl-sw${S._hlColor==='yellow'?' on':''}" data-act="hl-color" data-c="yellow" title="黄色高亮"><i style="background:var(--hl)"></i><span>黄</span></button>
+       <button class="hl-sw${S._hlColor==='green'?' on':''}" data-act="hl-color" data-c="green" title="绿色高亮"><i style="background:var(--green)"></i><span>绿</span></button>
+       <button class="hl-sw${S._hlColor==='blue'?' on':''}" data-act="hl-color" data-c="blue" title="蓝色高亮"><i style="background:var(--blue)"></i><span>蓝</span></button>
+       <button class="hl-sw${S._hlColor==='pink'?' on':''}" data-act="hl-color" data-c="pink" title="粉色高亮"><i style="background:var(--pink)"></i><span>粉</span></button>
+     </div>
+     <span class="hl-div" aria-hidden="true"></span>
+     <div class="hl-actions">
+       <button data-act="hl-note" title="写批注">${icon('edit')}<span>批注</span></button>
+       <button data-act="hl-copy" title="复制选中文字">${icon('copy')}<span>复制</span></button>
+     </div>`;
   menu.hidden=false;
 
   /* offsetWidth 在显示后才有值，按真实尺寸夹在屏幕内 */
@@ -609,6 +614,7 @@ function applyHl(color,withNote){
 
   const mark=document.createElement('mark');mark.className='hl '+color;
   try{r.surroundContents(mark)}catch(err){const f=r.extractContents();mark.appendChild(f);r.insertNode(mark)}
+  S._hlColor=color;
   window.getSelection()?.removeAllRanges();
   hideHlMenu();
 

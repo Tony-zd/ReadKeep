@@ -198,15 +198,22 @@ mark.hl.green{background:var(--green)}mark.hl.blue{background:var(--blue)}mark.h
   border-bottom:1px solid var(--line);gap:8px}
 .prow:last-child{border-bottom:0}
 .prow label{font-size:12.5px}
-.hlmenu{position:absolute;z-index:84;background:#20242b;color:#fff;padding:6px;border-radius:12px;
-  display:flex;gap:4px;box-shadow:0 8px 24px rgba(0,0,0,.35);max-width:calc(100% - 16px)}
-.hlmenu button{width:42px;height:48px;border:1px solid rgba(255,255,255,.25);border-radius:8px;cursor:pointer;
-  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
-  color:#fff;background:transparent;font-size:11px}
-.hlmenu button:active{opacity:.6}
-.hlmenu button small{font-size:9px;line-height:1;color:rgba(255,255,255,.82)}
-.hlmenu .sw{width:17px;height:17px;border-radius:5px;border:1px solid rgba(255,255,255,.25)}
-.hlmenu .hl-x svg{width:17px;height:17px}
+.hlmenu{position:absolute;z-index:84;background:var(--card);color:var(--ink);padding:8px 10px;
+  border:1px solid var(--line);border-radius:14px;display:flex;align-items:center;gap:8px;
+  box-shadow:0 10px 30px var(--scrim);max-width:calc(100% - 16px);font-family:var(--sans)}
+.hl-swatches,.hl-actions{display:flex;gap:4px}
+.hl-div{width:1px;height:24px;background:var(--line);flex:none}
+.hlmenu button{height:44px;border:0;border-radius:9px;background:transparent;color:var(--ink2);
+  cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
+  font-family:var(--sans);font-size:11px;line-height:1}
+.hlmenu button:active{background:var(--sunk)}
+.hlmenu .hl-sw{width:34px;padding:0}
+.hlmenu .hl-sw i{width:17px;height:17px;border-radius:50%;border:1px solid var(--line);display:block}
+.hlmenu .hl-sw span{font-size:10px}
+.hlmenu .hl-sw.on{background:var(--sunk);color:var(--ink)}
+.hlmenu .hl-sw.on i{box-shadow:0 0 0 2px var(--card),0 0 0 3px var(--accent)}
+.hlmenu .hl-actions button{min-width:52px;padding:0 8px;color:var(--ink)}
+.hlmenu .hl-actions svg{width:16px;height:16px}
 
 /* ===== 覆盖层 ===== */
 .scrim{top:0;bottom:0}
