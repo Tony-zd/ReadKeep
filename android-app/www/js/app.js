@@ -22,6 +22,7 @@ const S={
   toastTimer:null
 };
 const $=s=>document.querySelector(s);
+const APP_VERSION='1.0.1 (2)';
 const view=$('#view');
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const reEsc=s=>String(s).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
@@ -160,7 +161,8 @@ async function viewSettings(){
       <div class="setrow"><div class="lbl">解析服务<small>当前：mock（甲骨文到位后切 remote）</small></div><button class="btn sm" data-act="service">设置</button></div>
     </div>
     <div class="sec-t">关于</div><div class="setgroup">
-      <div class="setrow"><div class="lbl">版本</div><div class="val">0.1</div></div>
+      <div class="setrow"><div class="lbl">版本</div><div class="val">${APP_VERSION}</div></div>
+      <div class="setrow"><div class="lbl">选区菜单内核</div><div class="val">ReaderWebView</div></div>
       <div class="setrow"><div class="lbl">数据权威</div><div class="val">本地优先</div></div>
     </div></div>`;
 }
@@ -545,10 +547,13 @@ function setNativeSelectionFlag(active){
   try{window.ReadKeepNative?.setReaderSelectionActive?.(!!active)}catch(err){/* 浏览器/测试环境无桥接时忽略 */}
 }
 
+let hlArmTimer=0;
+
 function hideHlMenu(){
   $('#hlmenu').hidden=true;
   S._hlRange=null;
   S._hlQuote='';
+  clearTimeout(hlArmTimer);
   setNativeSelectionFlag(false);
 }
 
@@ -596,13 +601,25 @@ function showHlMenu(){
   menu.style.top=Math.max(64,Math.min(pr.height-mh-80,rect.top-pr.top-mh-8))+'px';
 }
 
-/* 真机 selectionchange 最可靠；mouseup/touchend 兜底，避免系统菜单抢焦点 */
+/* 真机：必须在系统 ActionMode 拉起前就置位，不能等 selectionchange 防抖 */
+function armSelectionSuppression(){
+  setNativeSelectionFlag(true);
+  clearTimeout(hlArmTimer);
+  hlArmTimer=setTimeout(()=>{if(!S._hlRange)setNativeSelectionFlag(false)},900);
+}
+
 let hlMenuTimer=0;
 function scheduleHlMenu(){
   clearTimeout(hlMenuTimer);
   hlMenuTimer=setTimeout(showHlMenu,80);
 }
-document.addEventListener('selectionchange',()=>{if(S.reader)scheduleHlMenu()});
+document.addEventListener('selectionchange',()=>{
+  if(!S.reader)return;
+  setNativeSelectionFlag(true); // 同步置位，晚于 touchstart 也不至于错过
+  scheduleHlMenu();
+});
+$('#rdArt')?.addEventListener('touchstart',armSelectionSuppression,{passive:true});
+$('#rdArt')?.addEventListener('mousedown',armSelectionSuppression);
 $('#rdArt')?.addEventListener('mouseup',scheduleHlMenu);
 $('#rdArt')?.addEventListener('touchend',scheduleHlMenu);
 
