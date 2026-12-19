@@ -8,6 +8,12 @@ out = root / ".scratch" / "parse-eval" / "fix-selftest.html"
 
 base = "file:///" + str(www).replace("\\", "/") + "/"
 html = (www / "index.html").read_text(encoding="utf-8")
+
+# 原生层静态断言：系统 ActionMode 必须被禁用，否则 Web 菜单会被原生菜单盖住。
+java = (root / "android-app" / "android" / "app" / "src" / "main" / "java" /
+        "com" / "readkeep" / "app" / "MainActivity.java").read_text(encoding="utf-8")
+assert "addJavascriptInterface" in java and "setReaderSelectionActive" in java, "MainActivity 未暴露选区桥接"
+assert "startActionMode" in java and "if (readerSelectionActive) return null;" in java, "MainActivity 未拦截系统 ActionMode"
 for tag in ('css/tokens.css', 'css/app.css', 'js/icons.js', 'js/db.js', 'js/parse.js', 'js/app.js'):
     html = html.replace(f'"{tag}"', f'"{base}{tag}"')
 
@@ -35,6 +41,30 @@ const out=[];const ok=(n,c)=>out.push((c?'PASS':'FAIL')+' '+n);
     const art=q('#rdArt');
     const cs=getComputedStyle(art);
     ok('rd-art user-select text', cs.userSelect==='text' || cs.webkitUserSelect==='text');
+
+    // 新增：选中正文后弹出应用内标注菜单（不是系统菜单）
+    const p=q('#rdArt p[data-p]');
+    let nativeFlag=null;
+    window.ReadKeepNative={setReaderSelectionActive:v=>{nativeFlag=v}};
+    if(p){
+      const range=document.createRange();range.selectNodeContents(p);
+      const sel=window.getSelection();sel.removeAllRanges();sel.addRange(range);
+      q('#hlmenu').hidden=true;
+      document.dispatchEvent(new Event('selectionchange')); await sleep(120);
+      ok('selectionchange opens menu', !q('#hlmenu').hidden);
+      ok('native selection flag on', nativeFlag===true);
+      ok('highlight has 4 colors', qa('#hlmenu [data-act="hl-color"]').length===4);
+      ok('highlight has note and copy', !!q('#hlmenu [data-act="hl-note"]') && !!q('#hlmenu [data-act="hl-copy"]'));
+      const mrect=q('#hlmenu').getBoundingClientRect();
+      ok('highlight menu in viewport', mrect.left>=0 && mrect.right<=window.innerWidth);
+      q('#hlmenu [data-c="yellow"]').click(); await sleep(160);
+      ok('yellow mark created', !!q('#rdArt mark.hl.yellow'));
+      ok('native selection flag off', nativeFlag===false);
+      const anns=await APP.DB.annotationsByArticle(APP.S.rdId);
+      ok('highlight persisted', anns.some(x=>x.type==='highlight'&&x.color==='yellow'));
+    }else{
+      ok('reader paragraph exists', false);
+    }
 
     // 问题3：菜单项图标左对齐（图标 span 不带 margin-left:auto）
     q('[data-act="reader-more"]').click(); await sleep(150);

@@ -171,7 +171,7 @@ async function openReader(id,page){
   $('#reader').hidden=false;
   await renderReader();
 }
-function closeReader(){S.reader=false;$('#reader').hidden=true;closeSheet();}
+function closeReader(){S.reader=false;hideHlMenu();$('#reader').hidden=true;closeSheet();}
 async function renderReader(){
   if(!S.reader||!S.rdId)return;
   const arts=await DB.articles(null);
@@ -464,9 +464,12 @@ $el.addEventListener('click',async e=>{
   if(act==='hl-color'){applyHl(t.dataset.c,false);return}
   if(act==='hl-note'){applyHl('yellow',true);return}
   if(act==='hl-copy'){
-    const txt=window.getSelection().toString();
-    if(navigator.clipboard)navigator.clipboard.writeText(txt);
-    window.getSelection().removeAllRanges();$('#hlmenu').hidden=true;toast('已复制');
+    const r=activeHlRange();
+    const txt=(S._hlQuote||(r&&r.toString())||window.getSelection().toString()).trim();
+    const ok=await copyText(txt);
+    window.getSelection()?.removeAllRanges();
+    hideHlMenu();
+    toast(ok?'已复制':'复制失败，请手动选择');
     return;
   }
   if(act==='note-save'){
@@ -537,34 +540,78 @@ $el.addEventListener('input',e=>{
   }
 });
 
-/* 选择文本 → 高亮菜单 */
-function showHlMenu(){
-  const sel=window.getSelection();
-  if(!sel||sel.isCollapsed||!sel.toString().trim()){$('#hlmenu').hidden=true;return}
-  const r=sel.getRangeAt(0),art=$('#rdArt');
-  if(!S.reader||!art.contains(r.commonAncestorContainer))return;
-  const rect=r.getBoundingClientRect(),pr=$('#shell').getBoundingClientRect();
-  $('#hlmenu').style.left=Math.max(8,Math.min(pr.width-184,rect.left-pr.left))+'px';
-  $('#hlmenu').style.top=Math.max(60,rect.top-pr.top-48)+'px';
-  $('#hlmenu').innerHTML=
-    `<button data-act="hl-color" data-c="yellow"><span class="sw" style="background:#f6e27a"></span></button>
-     <button data-act="hl-color" data-c="green"><span class="sw" style="background:#bfe4bd"></span></button>
-     <button data-act="hl-color" data-c="blue"><span class="sw" style="background:#bcd8f5"></span></button>
-     <button data-act="hl-color" data-c="pink"><span class="sw" style="background:#f3c4cf"></span></button>
-     <button data-act="hl-note">${icon('edit')}</button>
-     <button data-act="hl-copy">${icon('copy')}</button>`;
-  $('#hlmenu').hidden=false;
+/* 选择文本 → 应用内高亮菜单 */
+function setNativeSelectionFlag(active){
+  try{window.ReadKeepNative?.setReaderSelectionActive?.(!!active)}catch(err){/* 浏览器/测试环境无桥接时忽略 */}
 }
-/* 桌面 mouseup + 真机 touchend 都要触发；touchend 延迟一帧等 selection 落定 */
-$('#rdArt')?.addEventListener('mouseup',showHlMenu);
-$('#rdArt')?.addEventListener('touchend',()=>setTimeout(showHlMenu,60));
-function applyHl(color,withNote){
-  const sel=window.getSelection();if(!sel||sel.isCollapsed)return;
-  const quote=sel.toString().trim();if(!quote||!S.rdId)return;
+
+function hideHlMenu(){
+  $('#hlmenu').hidden=true;
+  S._hlRange=null;
+  S._hlQuote='';
+  setNativeSelectionFlag(false);
+}
+
+function activeHlRange(){
+  const saved=S._hlRange;
+  if(saved&&saved.commonAncestorContainer&&document.contains(saved.commonAncestorContainer))return saved;
+  const sel=window.getSelection();
+  return sel&&!sel.isCollapsed?sel.getRangeAt(0):null;
+}
+
+function showHlMenu(){
+  const menu=$('#hlmenu'),art=$('#rdArt');
+  const sel=window.getSelection();
+  if(!S.reader||!art||!sel||sel.isCollapsed||!sel.toString().trim()){hideHlMenu();return}
   const r=sel.getRangeAt(0);
+  if(!art.contains(r.commonAncestorContainer)){hideHlMenu();return}
+  const quote=sel.toString().trim();
+  if(!quote){hideHlMenu();return}
+
+  /* 通知原生层拦截系统 ActionMode；只在阅读器正文选区有效时置位 */
+  setNativeSelectionFlag(true);
+
+  /* 保存 Range：点击菜单按钮时 WebView 可能先让 selection 折叠 */
+  S._hlRange=r.cloneRange();
+  S._hlQuote=quote;
+
+  menu.innerHTML=
+    `<button data-act="hl-color" data-c="yellow" title="黄色高亮"><span class="sw" style="background:#f6e27a"></span><small>黄</small></button>
+     <button data-act="hl-color" data-c="green" title="绿色高亮"><span class="sw" style="background:#bfe4bd"></span><small>绿</small></button>
+     <button data-act="hl-color" data-c="blue" title="蓝色高亮"><span class="sw" style="background:#bcd8f5"></span><small>蓝</small></button>
+     <button data-act="hl-color" data-c="pink" title="粉色高亮"><span class="sw" style="background:#f3c4cf"></span><small>粉</small></button>
+     <button data-act="hl-note" class="hl-x" title="写批注">${icon('edit')}<small>批注</small></button>
+     <button data-act="hl-copy" class="hl-x" title="复制选中文字">${icon('copy')}<small>复制</small></button>`;
+  menu.hidden=false;
+
+  /* offsetWidth 在显示后才有值，按真实尺寸夹在屏幕内 */
+  const rect=r.getBoundingClientRect(),pr=$('#shell').getBoundingClientRect();
+  const mw=menu.offsetWidth||284,mh=menu.offsetHeight||52;
+  menu.style.left=Math.max(8,Math.min(pr.width-mw-8,rect.left-pr.left))+'px';
+  menu.style.top=Math.max(64,Math.min(pr.height-mh-80,rect.top-pr.top-mh-8))+'px';
+}
+
+/* 真机 selectionchange 最可靠；mouseup/touchend 兜底，避免系统菜单抢焦点 */
+let hlMenuTimer=0;
+function scheduleHlMenu(){
+  clearTimeout(hlMenuTimer);
+  hlMenuTimer=setTimeout(showHlMenu,80);
+}
+document.addEventListener('selectionchange',()=>{if(S.reader)scheduleHlMenu()});
+$('#rdArt')?.addEventListener('mouseup',scheduleHlMenu);
+$('#rdArt')?.addEventListener('touchend',scheduleHlMenu);
+
+function applyHl(color,withNote){
+  const r=activeHlRange();
+  if(!r||!S.rdId)return;
+  const quote=(S._hlQuote||r.toString()||'').trim();
+  if(!quote)return;
+
   const mark=document.createElement('mark');mark.className='hl '+color;
   try{r.surroundContents(mark)}catch(err){const f=r.extractContents();mark.appendChild(f);r.insertNode(mark)}
-  sel.removeAllRanges();$('#hlmenu').hidden=true;
+  window.getSelection()?.removeAllRanges();
+  hideHlMenu();
+
   (async()=>{
     const pi=(()=>{const p=$('#rdArt').querySelector('p[data-p]');return p?+p.dataset.p:0})();
     const now=new Date().toISOString();
@@ -572,10 +619,23 @@ function applyHl(color,withNote){
       quote,prefix:'',suffix:'',para_index:pi,note:'',ts:now,id:undefined};
     if(withNote){S.sheet={kind:'newnote',quote};await renderSheetState();toast('批注待保存')}
     else{
-      const id=await DB.addAnnotation({...S._pendingHl,ts:now});
+      await DB.addAnnotation({...S._pendingHl,ts:now});
       S._pendingHl=null;toast('已高亮 · 锚定已保存');
     }
   })();
+}
+
+async function copyText(text){
+  try{
+    if(navigator.clipboard&&navigator.clipboard.writeText){await navigator.clipboard.writeText(text);return true}
+  }catch(err){/* WebView 权限受限时走 execCommand 兜底 */}
+  try{
+    const ta=document.createElement('textarea');
+    ta.value=text;ta.setAttribute('readonly','');
+    ta.style.position='fixed';ta.style.top='-1000px';ta.style.opacity='0';
+    document.body.appendChild(ta);ta.select();
+    const ok=document.execCommand('copy');ta.remove();return ok;
+  }catch(err){return false}
 }
 
 /* 覆盖层遮罩关闭 */
