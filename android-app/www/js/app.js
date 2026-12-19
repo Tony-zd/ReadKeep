@@ -1,5 +1,15 @@
 /* ReadKeep 应用主逻辑 —— 单页 Shell
    职责：状态管理 / 四主屏渲染 / 阅读器 / 覆盖层 / 事件委托 / 数据服务编排 */
+/* 顶层兜底：任何未捕获异常都可视化，杜绝静默白屏 */
+window.addEventListener('error',function(e){
+  var v=document.getElementById('view');
+  if(v&&!v.dataset.fatal){v.dataset.fatal='1';
+    v.innerHTML='<div style="padding:28px 22px;font-family:system-ui;color:#5a4f3f">'
+      +'<h2 style="font-size:19px;margin:0 0 12px">启动失败</h2>'
+      +'<pre style="font-size:11px;line-height:1.6;white-space:pre-wrap;word-break:break-all;background:#efe9da;padding:12px;border-radius:6px">'
+      +String(e.message||e.error||e)+'</pre>'
+      +'<p style="font-size:12px;line-height:1.7;color:#8a7f6d;margin-top:14px">请把此页截图反馈。</p></div>';}
+});
 (function(){
 'use strict';
 
@@ -585,10 +595,27 @@ document.addEventListener('keydown',e=>{
 });
 
 /* ============ 启动 ============ */
+/* 兜底错误页：任何启动异常都可见，绝不静默白屏 */
+function fatalScreen(step,err){
+  console.error('[ReadKeep] boot failed at '+step,err);
+  const msg=String(err&&err.stack||err&&err.message||err||'未知错误');
+  const view=document.getElementById('view');
+  if(view){
+    view.innerHTML='<div style="padding:28px 22px;font-family:system-ui;color:#5a4f3f">'
+      +'<h2 style="font-size:19px;margin:0 0 12px">启动失败</h2>'
+      +'<p style="font-size:13px;line-height:1.7;color:#8a7f6d;word-break:break-all">环节：'+step+'</p>'
+      +'<pre style="font-size:11px;line-height:1.6;white-space:pre-wrap;word-break:break-all;background:#efe9da;padding:12px;border-radius:6px">'
+      +esc(msg)+'</pre>'
+      +'<p style="font-size:12px;line-height:1.7;color:#8a7f6d;margin-top:14px">请把此页截图反馈。</p></div>';
+  }
+}
 (async function boot(){
-  /* 依赖已有 DB.init() 探测 */
-  await DB.init();
-  await renderAll();
+  try{
+    await DB.init();
+  }catch(e){fatalScreen('数据层初始化',e);return}
+  try{
+    await renderAll();
+  }catch(e){fatalScreen('界面渲染',e);return}
   console.log('[ReadKeep] boot ok, mode='+DB.state());
 })();
 /* 调试/测试句柄（只读用途） */

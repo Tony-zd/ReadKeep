@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f7f3e8">
+<title>ReadKeep</title>
+<link rel="stylesheet" href="file:///D:/files/AIWorkSpace/WorkBuddy/develop-space/ReadKeep/android-app/www/css/tokens.css">
+<link rel="stylesheet" href="file:///D:/files/AIWorkSpace/WorkBuddy/develop-space/ReadKeep/android-app/www/css/app.css">
+</head>
+<body>
+<div id="shell">
+
+  <main id="view" class="view" aria-live="polite"></main>
+
+  <nav class="tabbar" id="tabbar" aria-label="主导航">
+    <button class="tb" data-tab="shelf" aria-current="true"><span class="tb-i" data-i="shelf"></span><span>书柜</span></button>
+    <button class="tb" data-tab="search"><span class="tb-i" data-i="search"></span><span>搜索</span></button>
+    <button class="tb" data-tab="notes"><span class="tb-i" data-i="notes"></span><span>标注</span></button>
+    <button class="tb" data-tab="settings"><span class="tb-i" data-i="settings"></span><span>设置</span></button>
+  </nav>
+
+  <section id="reader" class="reader" hidden>
+    <header class="rd-top">
+      <button class="icobtn" data-act="reader-back" aria-label="返回"><span class="i" data-i="back"></span></button>
+      <div class="rd-ttl" id="rdTitle"></div>
+      <button class="icobtn" data-act="reader-more" aria-label="更多"><span class="i" data-i="more"></span></button>
+    </header>
+    <div class="rd-art" id="rdArt"><div class="rd-inner" id="rdInner"></div></div>
+    <div class="tapzone" data-act="reader-turn" aria-hidden="true"></div>
+    <footer class="rd-bottom">
+      <div class="rd-progress"><i id="rdBar"></i></div>
+      <div class="rd-tools">
+        <button class="rt" data-act="reader-toc"><span class="i" data-i="toc"></span><span>目录</span></button>
+        <button class="rt" data-act="reader-type"><span class="i" data-i="type"></span><span>排版</span></button>
+        <button class="rt" data-act="reader-notes"><span class="i" data-i="notes"></span><span>标注</span></button>
+        <button class="rt" data-act="reader-immersive"><span class="i" data-i="eye"></span><span>沉浸</span></button>
+      </div>
+      <div class="rd-info" id="rdInfo"></div>
+    </footer>
+    <div class="dmask" id="dmask" hidden></div>
+    <aside class="drawer" id="drawer" hidden></aside>
+    <div class="panel" id="typePanel" hidden></div>
+    <div class="hlmenu" id="hlmenu" hidden></div>
+  </section>
+
+  <div class="scrim" id="scrim" hidden></div>
+  <section class="sheet" id="sheet" hidden></section>
+  <div class="dialog" id="dialog" hidden></div>
+  <div class="toast" id="toast" role="status"></div>
+</div>
+
+<script>
+window.__ERRS__=[];
+window.addEventListener('error',function(e){window.__ERRS__.push(e.message)});
+window.Capacitor={
+  Plugins:{
+    CapacitorSQLite:{
+      isConnection:function(){return new Promise(function(){})},
+      createConnection:function(){return new Promise(function(){})},
+      retrieveConnection:function(){return new Promise(function(){})}
+    }
+  }
+};
+</script>
+<script src="file:///D:/files/AIWorkSpace/WorkBuddy/develop-space/ReadKeep/android-app/www/js/icons.js"></script>
+<script src="file:///D:/files/AIWorkSpace/WorkBuddy/develop-space/ReadKeep/android-app/www/js/db.js"></script>
+<script src="file:///D:/files/AIWorkSpace/WorkBuddy/develop-space/ReadKeep/android-app/www/js/parse.js"></script>
+<script src="file:///D:/files/AIWorkSpace/WorkBuddy/develop-space/ReadKeep/android-app/www/js/app.js"></script>
+
+<script>
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const q=s=>document.querySelector(s),qa=s=>[...document.querySelectorAll(s)];
+const out=[];const ok=(n,c)=>out.push((c?'PASS':'FAIL')+' '+n);
+(async()=>{
+  try{
+    // 等待 boot 完成（renderAll 后 view 有内容）
+    for(let i=0;i<40 && !(q('#view')&&q('#view').children.length);i++) await sleep(100);
+    const mode=window.DB?DB.state():'NO_DB';
+    ok('DB degraded to memory', mode==='memory');
+    ok('native error recorded', !!window.__RK_SQLITE_ERR__);
+    ok('shelf rendered despite native fail', qa('#view .acard').length>=2);
+    ok('icons injected', !!q('#view .i svg'));
+    ok('tabbar 4 tabs', qa('#tabbar .tb').length===4);
+    q('#tabbar [data-tab="notes"]').click(); await sleep(120);
+    ok('tab switch works', q('#view').textContent.includes('标注'));
+    ok('no fatal screen', !q('#view').dataset.fatal);
+    ok('no runtime error', window.__ERRS__.length===0);
+    if(window.__ERRS__.length)out.push('ERRS:'+window.__ERRS__.join(';'));
+  }catch(e){out.push('EXCEPTION '+e.message)}
+  const d=document.createElement('div');d.id='SELFTEST';d.textContent=out.join(' | ');
+  document.body.appendChild(d);
+})();
+</script>
+</body>
+</html>

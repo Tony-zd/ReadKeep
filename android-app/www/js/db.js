@@ -137,10 +137,23 @@ const API={
   async init(){
     const plugin=await detectPlugin();
     if(plugin){
-      backend=await makeNativeBackend(plugin);   // 在插件就绪后惰性构建
-    }else{
-      backend=makeMemoryBackend();
+      /* 真机原生调用可能因 bridge 未就绪 / API 差异抛异常，也可能永久挂起。
+         两种都必须兜底：异常用 catch，挂起用超时竞速，否则 boot 卡死白屏。 */
+      try{
+        const native=makeNativeBackend(plugin);
+        await Promise.race([
+          native.init(),
+          new Promise((_,rej)=>setTimeout(()=>rej(new Error('sqlite init timeout')),2500))
+        ]);
+        backend=native;
+        ready=true;
+        return backend.mode;
+      }catch(e){
+        console.warn('[ReadKeep] SQLite 原生初始化失败，降级 memory:',e&&e.message||e);
+        root.__RK_SQLITE_ERR__=String(e&&e.message||e);
+      }
     }
+    backend=makeMemoryBackend();
     await backend.init();
     ready=true;
     return backend.mode;
