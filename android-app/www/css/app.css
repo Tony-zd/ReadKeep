@@ -147,7 +147,8 @@ mark.q{background:rgba(138,106,62,.3);color:inherit;border-radius:2px;padding:0 
   overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .rd-art{flex:1;overflow-y:auto;padding:24px 26px 200px;scrollbar-width:none;
   line-height:var(--lh,1.95);font-size:var(--fs,18px);transition:opacity .16s;
-  -webkit-overflow-scrolling:touch}
+  -webkit-overflow-scrolling:touch;
+  -webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
 .rd-art::-webkit-scrollbar{display:none}
 .rd-art::selection{background:var(--accent);color:var(--accent-ink)}
 .rd-inner{max-width:var(--col,330px);margin:0 auto}
@@ -222,8 +223,8 @@ textarea.field{min-height:100px;line-height:1.6;resize:none}
 .entry{display:flex;align-items:center;gap:10px;min-height:52px;width:100%;border:0;background:transparent;
   color:var(--ink);font-size:13px;text-align:left;cursor:pointer;font-family:var(--sans);border-bottom:1px solid var(--line)}
 .entry:last-child{border-bottom:0}
-.entry .i{width:18px;height:18px;color:var(--ink2)}
-.entry span{margin-left:auto;color:var(--ink2);font-size:11px}
+.entry .i{width:18px;height:18px;color:var(--ink2);flex:none}
+.entry>span:not(.i){margin-left:auto;color:var(--ink2);font-size:11px}
 .entry:active{opacity:.55}
 .step{display:flex;align-items:center;gap:10px;padding:11px 2px;font-size:13px;color:var(--ink2);border-bottom:1px solid var(--line)}
 .step i{width:22px;height:22px;border:1px solid var(--line);border-radius:50%;display:grid;place-items:center;

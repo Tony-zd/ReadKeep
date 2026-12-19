@@ -555,7 +555,9 @@ function showHlMenu(){
      <button data-act="hl-copy">${icon('copy')}</button>`;
   $('#hlmenu').hidden=false;
 }
+/* 桌面 mouseup + 真机 touchend 都要触发；touchend 延迟一帧等 selection 落定 */
 $('#rdArt')?.addEventListener('mouseup',showHlMenu);
+$('#rdArt')?.addEventListener('touchend',()=>setTimeout(showHlMenu,60));
 function applyHl(color,withNote){
   const sel=window.getSelection();if(!sel||sel.isCollapsed)return;
   const quote=sel.toString().trim();if(!quote||!S.rdId)return;
