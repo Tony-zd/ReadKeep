@@ -109,3 +109,17 @@ Starting services:
 - Preserve established appearance, interactions and terminology unless a change is requested. Keep shared flows consistent across clients and respect platform conventions, including system gestures.
 - Keep UI copy short and plain, and use translation keys. English is the source of truth and the only special locale.
 - Add only English strings in feature PRs; other locales follow separately.
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs live as local markdown under `.scratch/<feature>/`. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default canonical triage labels: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` at repo root and `docs/adr/`. See `docs/agents/domain.md`.
