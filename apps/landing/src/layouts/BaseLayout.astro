@@ -1,0 +1,137 @@
+---
+import { ClientRouter } from "astro:transitions";
+import "@karakeep/tailwind-config/globals.css";
+
+import { BASE_URL } from "../constants";
+
+export interface Props {
+  title?: string;
+  description?: string;
+  /** `article` for blog posts and release notes. */
+  ogType?: "website" | "article";
+  /** Absolute URL of a page-specific link preview image. */
+  image?: string;
+  imageAlt?: string;
+  /** Keep the page out of search results (links on it are still followed). */
+  noindex?: boolean;
+}
+
+const DEFAULT_TITLE =
+  "Karakeep - The Bookmark Everything App | Save, Organize & Tag with AI";
+const DEFAULT_DESCRIPTION =
+  "Open-source, self-hostable bookmark manager for links, notes, images, and PDFs. Organize with AI tagging, full-text and semantic search, on web and mobile.";
+
+const {
+  title,
+  description = DEFAULT_DESCRIPTION,
+  ogType = "website",
+  noindex = false,
+} = Astro.props;
+const fullTitle = title ? `${title} | Karakeep` : DEFAULT_TITLE;
+const canonicalPath = `${Astro.url.pathname.replace(/\/+$/, "")}/`;
+const url = `${BASE_URL}${canonicalPath}`;
+
+const DEFAULT_OG_IMAGE = `${BASE_URL}/og-image.jpg`;
+const OG_IMAGE_SQUARE = `${BASE_URL}/og-image-square.jpg`;
+const DEFAULT_OG_IMAGE_ALT =
+  "Karakeep, the Bookmark Everything App, with bookmarks tagged by AI";
+const OG_IMAGE = Astro.props.image ?? DEFAULT_OG_IMAGE;
+const OG_IMAGE_ALT = Astro.props.image
+  ? (Astro.props.imageAlt ?? fullTitle)
+  : DEFAULT_OG_IMAGE_ALT;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>{fullTitle}</title>
+    <meta name="description" content={description} />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="canonical" href={url} />
+    <meta name="robots" content={noindex ? "noindex, follow" : "index, follow"} />
+    <meta name="theme-color" content="#171717" />
+
+    <!-- Open Graph -->
+    <meta property="og:type" content={ogType} />
+    <meta property="og:site_name" content="Karakeep" />
+    <meta property="og:url" content={url} />
+    <meta property="og:title" content={fullTitle} />
+    <meta property="og:description" content={description} />
+    <meta property="og:image" content={OG_IMAGE} />
+    {
+      !Astro.props.image && (
+        <>
+          <meta property="og:image:type" content="image/jpeg" />
+          <meta property="og:image:width" content="2400" />
+          <meta property="og:image:height" content="1260" />
+        </>
+      )
+    }
+    <meta property="og:image:alt" content={OG_IMAGE_ALT} />
+
+    <!-- Twitter Card -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={fullTitle} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={OG_IMAGE} />
+    <meta name="twitter:image:alt" content={OG_IMAGE_ALT} />
+
+    <!-- Google's search thumbnail is a square crop, so point it at an image
+         made for that shape instead of letting it crop the wide one. -->
+    <script
+      is:inline
+      type="application/ld+json"
+      set:html={JSON.stringify({
+        "@context": "https://schema.org",
+        "@type": "WebPage",
+        "@id": `${url}#webpage`,
+        url,
+        name: fullTitle,
+        description,
+        primaryImageOfPage: {
+          "@type": "ImageObject",
+          url: OG_IMAGE_SQUARE,
+          width: 2400,
+          height: 2400,
+        },
+        image: [OG_IMAGE_SQUARE, OG_IMAGE],
+      })}
+    />
+
+    <!--
+      No media attributes here: Google's favicon crawler skips icons that are
+      conditional on a media query. favicon.svg adapts to dark mode itself.
+    -->
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/icons/apple-icon.png" />
+    <link
+      rel="alternate"
+      type="application/rss+xml"
+      title="Karakeep Blog"
+      href={`${BASE_URL}/blog/rss.xml`}
+    />
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600..800&display=swap"
+    />
+
+    <style is:global>
+      :root {
+        /* Headline font (font-display utility): applied to h1/h2/h3 and the
+           big stat numbers only. Body copy stays on the system stack. */
+        --font-display: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
+      }
+    </style>
+
+    <ClientRouter />
+    <slot name="head" />
+  </head>
+  <body>
+    <slot />
+  </body>
+</html>

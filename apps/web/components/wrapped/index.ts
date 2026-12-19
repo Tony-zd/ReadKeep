@@ -1,0 +1,1 @@
+export { WrappedView } from "./WrappedView";

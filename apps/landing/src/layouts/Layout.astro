@@ -1,0 +1,19 @@
+---
+import Footer from "../components/Footer";
+import NavBar from "../Navbar";
+import BaseLayout from "./BaseLayout.astro";
+import type { Props as BaseLayoutProps } from "./BaseLayout.astro";
+
+type Props = BaseLayoutProps;
+---
+
+<BaseLayout {...Astro.props}>
+  <slot name="head" slot="head" />
+  <div class="flex min-h-screen flex-col bg-gray-50">
+    <NavBar client:load />
+    <div class="flex-1">
+      <slot />
+    </div>
+    <Footer />
+  </div>
+</BaseLayout>
