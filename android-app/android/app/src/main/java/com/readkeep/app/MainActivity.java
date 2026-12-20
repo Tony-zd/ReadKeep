@@ -36,5 +36,15 @@ public class MainActivity extends BridgeActivity {
             final ReaderWebView webView = readerWebView;
             if (webView != null) webView.setSelectionMenuSuppressed(active);
         }
+
+        /** Android WebView 的 env(safe-area-inset-top) 不可靠，直接给 CSS px。 */
+        @JavascriptInterface
+        public float getStatusBarHeightCss() {
+            int resId = getResources().getIdentifier("status_bar_height", "dimen", "android");
+            float px = resId > 0 ? getResources().getDimensionPixelSize(resId) : 0f;
+            float density = getResources().getDisplayMetrics().density;
+            if (px <= 0f) return 28f;
+            return px / density;
+        }
     }
 }

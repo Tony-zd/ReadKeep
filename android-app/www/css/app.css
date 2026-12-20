@@ -24,7 +24,7 @@ body{
 
 /* ===== 顶栏 ===== */
 .view{flex:1;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
-.page{padding:14px 18px 28px;min-height:100%}
+.page{padding:calc(14px + var(--safe-top)) 18px 28px;min-height:100%}
 
 /* ===== 底部导航 ===== */
 .tabbar{display:flex;flex:none;height:var(--tabbar-h);padding-bottom:var(--safe-bottom);
@@ -140,7 +140,7 @@ mark.q{background:rgba(138,106,62,.3);color:inherit;border-radius:2px;padding:0 
 /* ===== 阅读器 ===== */
 .reader{position:absolute;inset:0;z-index:70;background:var(--paper);display:flex;flex-direction:column;
   transition:background .2s}
-.rd-top{flex:none;padding-top:calc(44px + var(--safe-top));display:flex;align-items:center;
+.rd-top{flex:none;padding-top:calc(8px + var(--safe-top));display:flex;align-items:center;
   justify-content:space-between;padding-left:12px;padding-right:12px;
   border-bottom:1px solid var(--line);background:var(--paper);transition:background .2s}
 .rd-ttl{font-family:var(--serif);font-size:12.5px;color:var(--ink2);max-width:200px;
@@ -148,6 +148,7 @@ mark.q{background:rgba(138,106,62,.3);color:inherit;border-radius:2px;padding:0 
 [hidden]{display:none!important}
 .rd-art{flex:1;overflow-y:auto;padding:24px 26px 180px;scrollbar-width:none;
   line-height:var(--lh,1.95);font-size:var(--fs,18px);transition:opacity .16s;
+  overscroll-behavior:contain;
   -webkit-overflow-scrolling:touch;
   -webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
 .rd-art::-webkit-scrollbar{display:none}
@@ -167,7 +168,8 @@ mark.q{background:rgba(138,106,62,.3);color:inherit;border-radius:2px;padding:0 
 .reader.page-mode .rd-inner{height:100%;max-width:none;margin:0;box-sizing:border-box;
   padding:16px var(--side-pad,26px) 20px;
   column-width:var(--page-w,300px);column-gap:var(--page-gap,36px);column-fill:auto;
-  transition:transform .22s ease;will-change:transform}
+  transition:transform .24s cubic-bezier(.22,.72,.3,1);will-change:transform;
+  backface-visibility:hidden}
 .reader.page-mode .rd-fig,.reader.page-mode .rd-end{break-inside:avoid;page-break-inside:avoid}
 .reader.page-mode .rd-fig img{width:100%;height:auto;aspect-ratio:4/3;object-fit:contain;max-height:58vh;margin:0 auto;background:var(--sunk)}
 .reader.page-mode .rd-title{font-size:1.5em;margin-bottom:8px}
@@ -201,7 +203,7 @@ mark.hl.green{background:var(--green)}mark.hl.blue{background:var(--blue)}mark.h
 /* ===== 抽屉 / 面板 ===== */
 .dmask,.scrim{position:absolute;inset:0;background:var(--scrim);z-index:75;pointer-events:auto}
 .drawer{position:absolute;top:0;left:0;bottom:0;width:282px;background:var(--paper);z-index:76;
-  border-right:1px solid var(--line);padding:calc(62px + var(--safe-top)) 16px 20px;
+  border-right:1px solid var(--line);padding:calc(16px + var(--safe-top)) 16px 20px;
   box-shadow:8px 0 24px rgba(0,0,0,.1);overflow-y:auto;transition:background .2s}
 .drawer h4{font-family:var(--serif);font-size:15px;margin-bottom:14px}
 .drawer .dt{font-size:11px;color:var(--ink2);letter-spacing:.1em;margin:16px 0 6px}
