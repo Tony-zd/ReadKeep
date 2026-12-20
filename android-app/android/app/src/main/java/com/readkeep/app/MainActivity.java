@@ -1,8 +1,20 @@
 package com.readkeep.app;
 
+import android.content.ContentResolver;
+import android.content.ContentValues;
+import android.database.Cursor;
+import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
+import android.provider.MediaStore;
+import android.util.Base64;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.OutputStream;
 
 import androidx.activity.OnBackPressedCallback;
 
@@ -72,6 +84,87 @@ public class MainActivity extends BridgeActivity {
             float density = getResources().getDisplayMetrics().density;
             if (px <= 0f) return 28f;
             return px / density;
+        }
+
+        /**
+         * 导出文件落盘：Android 10+ 写公共下载目录 Download/ReadKeep（MediaStore，无需权限），
+         * Android 8/9 回退到应用专属下载目录。返回可展示的保存位置，失败返回 "ERR:原因"。
+         */
+        @JavascriptInterface
+        public String saveFile(String fileName, String mime, String base64Content) {
+            String name = sanitizeFileName(fileName);
+            String type = (mime == null || mime.trim().isEmpty())
+                    ? "application/octet-stream" : mime.trim();
+            byte[] data;
+            try {
+                data = Base64.decode(base64Content == null ? "" : base64Content, Base64.DEFAULT);
+            } catch (IllegalArgumentException e) {
+                return "ERR:内容编码无效";
+            }
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    return saveToDownloads(name, type, data);
+                }
+                return saveToAppDownloads(name, data);
+            } catch (Exception e) {
+                return "ERR:" + (e.getMessage() == null ? "写入失败" : e.getMessage());
+            }
+        }
+
+        private String saveToDownloads(String name, String mime, byte[] data) throws Exception {
+            ContentResolver resolver = MainActivity.this.getContentResolver();
+            ContentValues values = new ContentValues();
+            values.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+            values.put(MediaStore.MediaColumns.MIME_TYPE, mime);
+            values.put(MediaStore.MediaColumns.RELATIVE_PATH,
+                    Environment.DIRECTORY_DOWNLOADS + "/ReadKeep");
+            values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+            Uri uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+            if (uri == null) throw new Exception("无法创建下载文件");
+            try (OutputStream out = resolver.openOutputStream(uri)) {
+                if (out == null) throw new Exception("无法写入下载文件");
+                out.write(data);
+            }
+            ContentValues done = new ContentValues();
+            done.put(MediaStore.MediaColumns.IS_PENDING, 0);
+            resolver.update(uri, done, null, null);
+
+            String actual = name;
+            try (Cursor cursor = resolver.query(uri,
+                    new String[]{MediaStore.MediaColumns.DISPLAY_NAME}, null, null, null)) {
+                if (cursor != null && cursor.moveToFirst()) {
+                    String shown = cursor.getString(0);
+                    if (shown != null && !shown.isEmpty()) actual = shown;
+                }
+            } catch (Exception ignored) {
+                // 查询实际文件名失败时沿用传入名称
+            }
+            return Environment.DIRECTORY_DOWNLOADS + "/ReadKeep/" + actual;
+        }
+
+        private String saveToAppDownloads(String name, byte[] data) throws Exception {
+            File base = MainActivity.this.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+            if (base == null) base = MainActivity.this.getFilesDir();
+            File dir = new File(base, "ReadKeep");
+            if (!dir.exists() && !dir.mkdirs()) throw new Exception("无法创建导出目录");
+            File file = new File(dir, name);
+            try (FileOutputStream fos = new FileOutputStream(file)) {
+                fos.write(data);
+            }
+            return file.getAbsolutePath();
+        }
+
+        private String sanitizeFileName(String raw) {
+            if (raw == null) return "readkeep-export.txt";
+            String name = raw.replaceAll("[\\\\/:*?\"<>|\\r\\n\\t]", "_").trim();
+            while (name.startsWith(".")) name = name.substring(1);
+            if (name.isEmpty()) name = "readkeep-export.txt";
+            if (name.length() > 80) {
+                int dot = name.lastIndexOf('.');
+                String ext = (dot > 0 && name.length() - dot <= 10) ? name.substring(dot) : "";
+                name = name.substring(0, Math.max(1, 80 - ext.length())) + ext;
+            }
+            return name;
         }
     }
 }

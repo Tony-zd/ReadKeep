@@ -1,5 +1,21 @@
 # Changelog
 
+## v1.0.9 — 2026-12-20
+
+### 修复
+
+- 修复所有导出功能“提示已生成但找不到文件”的问题：Android WebView 中 blob 链接不会落盘。
+- 新增原生 `saveFile` 桥接：导出文件写入公共下载目录 `Download/ReadKeep/`（Android 10+ 走 MediaStore，无需存储权限；Android 8/9 回退应用专属下载目录）。
+- 导出成功/失败改为弹窗明确显示保存路径与失败原因；文章导出文件名清洗非法字符，全量备份文件名带时间戳，避免静默覆盖。
+
+### 发布信息
+
+- 包名：`com.readkeep.app`
+- versionCode：10
+- 最低 Android 6.0（API 23）
+- APK MD5：`c6a4832f17aaab8554979fb3ed055ad3`
+- 签名证书 SHA-256：`10bf2ef4cf1a978ad8660b530f570dd31d4ab6ccec56dcdd24a933bc176536b6`
+
 ## v1.0.8 — 2026-12-20
 
 ### 修复
