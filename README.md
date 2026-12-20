@@ -1,131 +1,80 @@
-<div align="center">
-    <a href="https://github.com/karakeep-app/karakeep/actions/workflows/ci.yml">
-        <img alt="GitHub Actions Workflow Status" src="https://img.shields.io/github/actions/workflow/status/karakeep-app/karakeep/ci.yml" />
-    </a>
-    <a href="https://github.com/karakeep-app/karakeep/releases">
-        <img alt="GitHub Release" src="https://img.shields.io/github/v/release/karakeep-app/karakeep" />
-    </a>
-    <a href="https://discord.gg/NrgeYywsFh">
-        <img alt="Discord" src="https://img.shields.io/discord/1223681308962721802?label=chat%20on%20discord" />
-    </a>
-</div>
+# ReadKeep
 
-# <picture><source media="(prefers-color-scheme: dark)" srcset="./screenshots/logo-white.png" /><img alt="Karakeep" height="50px" src="./screenshots/logo.png" /></picture>
+> 一个给自己用的离线长文书柜：把文章从信息流里抽出来，安静地读完、划重点、写批注。
 
-Karakeep (previously Hoarder) is a self-hostable bookmark-everything app with a touch of AI for the data hoarders out there.
+ReadKeep 是面向 Android 的本地优先稍后读应用。正文、图片、高亮、批注、标签与搜索数据都保存在本机 SQLite，不依赖账号，也不依赖云端知识库；服务端只负责把网页正文解析成干净的 HTML。
 
-![homepage screenshot](https://github.com/karakeep-app/karakeep/blob/main/screenshots/homepage.png?raw=true)
+本仓库 fork 自 [Karakeep](https://github.com/karakeep-app/karakeep)，在其代码基础上重构出独立的 Android 客户端与轻量解析服务。上游代码与相关文档仍保留在仓库中；ReadKeep 自研部分见下方许可证说明。
 
-## Features
+## 功能
 
-- Bookmark links, take simple notes and store images and pdfs.
-- Automatic fetching for link titles, descriptions and images.
-- Sort your bookmarks into lists.
-- Collaborate with others on the same list.
-- Full text & semantic search of all the content stored.
-- LLM-based automatic tagging and summarization. With supports for local models using ollama!
-- LLM Agents (e.g. OpenClaw, Hermes) friendly with powerful [CLI](https://docs.karakeep.com/integrations/command-line), and [official skills](https://docs.karakeep.com/integrations/agentic-skills).
-- Rule-based engine for customized management.
-- OCR for extracting text from images.
-- [Chrome plugin](https://chromewebstore.google.com/detail/karakeep/kgcjekpmcjjogibpjebkhaanilehneje), [Firefox addon](https://addons.mozilla.org/en-US/firefox/addon/karakeep/), and [Safari extension](https://apps.apple.com/gb/app/karakeep-app/id6479258022?platform=mac) for quick bookmarking.
-- An [iOS app](https://apps.apple.com/us/app/karakeep-app/id6479258022), and an [Android app](https://play.google.com/store/apps/details?id=app.hoarder.hoardermobile&pcampaignid=web_share).
-- Mobile offline reading.
-- Auto hoarding from RSS feeds.
-- REST API and multiple clients.
-- Multi-language support.
-- Mark and store highlights from your hoarded content.
-- Full page archival (using [monolith](https://github.com/Y2Z/monolith)) to protect against link rot.
-- Auto video archiving using [yt-dlp](https://github.com/yt-dlp/yt-dlp).
-- Bulk actions support.
-- SSO support.
-- Dark mode support.
-- Self-hosting first.
-- Bookmark importers from Chrome, Pocket, Linkwarden, Omnivore, Tab Session Manager.
-- Automatic sync with browser bookmarks via [floccus](https://floccus.org/).
+- **采集**：粘贴文章链接，服务端静态解析正文与图片；反爬页明确失败，不产生“假成功”的空条目。
+- **解析服务**：`server/parse-service`，Python + trafilatura + 站点适配器，适配微信公众号、掘金，通用覆盖公开 CMS / 博客 / 媒体文章页。
+- **阅读器**：
+  - 微信读书式满屏多栏分页，支持字号、行距、页边距、字体、日间 / 夜间 / 墨屏主题。
+  - 分页 / 连续两种阅读方式。
+  - 分页模式支持左右分块点击、水平滑动、底部页码按钮翻页，并做防误触处理。
+  - 图文混排，保留图片顺序。
+- **标注**：四色高亮、批注、复制；已标记内容再次点击可改色或取消标记。
+- **本地数据**：SQLite 本地权威，支持全文搜索、标签筛选、摘要、JSON 导出。
+- **系统适配**：Android 系统返回键逐级回退；状态栏安全区适配；WebView 选区菜单由应用内接管。
 
-## Documentation
+## 目录
 
-- [Installation](https://docs.karakeep.com/Installation/docker)
-- [Configuration](https://docs.karakeep.com/configuration)
-- [Screenshots](https://docs.karakeep.com/screenshots)
-- [Security Considerations](https://docs.karakeep.com/security-considerations)
-- [Development](https://docs.karakeep.com/Development/setup)
-
-## Demo
-
-You can access the demo at [https://try.karakeep.com](https://try.karakeep.com). Login with the following creds:
-
-email:
-```
-demo@karakeep.app
-```
-password:
-```
-demodemo
+```text
+android-app/                 Capacitor 7 Android SPA（www + android 工程）
+server/parse-service/        轻量正文解析服务（Flask + gunicorn + trafilatura）
+docs/                        需求基线、ADR、交互设计稿
+.github/  packages/  apps/   Karakeep 上游代码与文档（ReadKeep 的 fork 基础）
 ```
 
-The demo is seeded with some content, but it's in read-only mode to prevent abuse.
+## 构建 Android
 
-## About the name
+```bash
+cd android-app
+npm install
+bash build-apk.sh debug
+# release 构建需要本机 android/keystore.properties 与 keystore（均不入库）
+bash build-apk.sh release
+```
 
-The name Karakeep is inspired by the Arabic word "كراكيب" (karakeeb), a colloquial term commonly used to refer to miscellaneous clutter, odds and ends, or items that may seem disorganized but often hold personal value or hidden usefulness. It evokes the image of a messy drawer or forgotten box, full of stuff you can't quite throw away—because somehow, it matters (or more likely, because you're a hoarder!).
+产物：
 
-## Stack
+- `android-app/android/app/build/outputs/apk/debug/app-debug.apk`
+- `android-app/android/app/build/outputs/apk/release/app-release.apk`
 
-- [NextJS](https://nextjs.org/) for the web app. Using app router.
-- [Drizzle](https://orm.drizzle.team/) for the database and its migrations.
-- [Better Auth](https://www.better-auth.com) for authentication.
-- [tRPC](https://trpc.io) for client->server communication.
-- [Puppeteer](https://pptr.dev/) for crawling the bookmarks.
-- [OpenAI](https://openai.com/) because AI is so hot right now.
-- [Meilisearch](https://meilisearch.com) for the full content search.
+## 部署解析服务
 
-## Why did I build it?
+```bash
+cd server/parse-service
+python3 -m venv .venv
+. .venv/bin/activate
+pip install -r requirements.txt
+python app.py
+```
 
-I browse reddit, twitter and hackernews a lot from my phone. I frequently find interesting stuff (articles, tools, etc) that I'd like to bookmark and read later when I'm in front of a laptop. Typical read-it-later apps usecase. Initially, I was using [Pocket](https://getpocket.com) for that. Then I got into self-hosting and I wanted to self-host this usecase. I used [memos](https://github.com/usememos/memos) for those quick notes and I loved it but it was lacking some features that I found important for that usecase such as link previews and automatic tagging (more on that in the next section).
+接口：
 
-I'm a systems engineer in my day job (and have been for the past 7 years). I didn't want to get too detached from the web development world. I decided to build this app as a way to keep my hand dirty with web development, and at the same time, build something that I care about and use every day.
+```http
+POST /api/parse
+Content-Type: application/json
 
-## Alternatives
+{"url":"https://sspai.com/post/120954"}
+```
 
-- [memos](https://github.com/usememos/memos): I love memos. I have it running on my home server and it's one of my most used self-hosted apps. It doesn't, however, archive or preview the links shared in it. It's just that I dump a lot of links there and I'd have loved if I'd be able to figure which link is that by just looking at my timeline. Also, given the variety of things I dump there, I'd have loved if it does some sort of automatic tagging for what I save there. This is exactly the usecase that I'm trying to tackle with Karakeep.
-- [mymind](https://mymind.com/): Mymind is the closest alternative to this project and from where I drew a lot of inspirations. It's a commercial product though.
-- [raindrop](https://raindrop.io): A polished open source bookmark manager that supports links, images and files. It's not self-hostable though.
-- Bookmark managers (mostly focused on bookmarking links):
-    - [Pocket](https://getpocket.com) (Dead): Pocket is what hooked me into the whole idea of read-it-later apps. I used it [a lot](https://blog.mbassem.com/2019/01/27/favorite-articles-2018/). However, I recently got into home-labbing and became obsessed with the idea of running my services in my home server. Karakeep is meant to be a self-hosting first app. Mozilla recently announced that it's shutting down pocket.
-    - [Linkwarden](https://linkwarden.app/): An open-source self-hostable bookmark manager that I ran for a bit in my homelab. It's focused mostly on links and supports collaborative collections.
-    - [Wallabag](https://wallabag.it): Wallabag is a well-established open source read-it-later app written in php.
-    - [Shiori](https://github.com/go-shiori/shiori): Shiori is meant to be an open source pocket clone written in Go.
+返回 `{ ok: true, article: { title, author, site, domain, abs, words, mins, imgs, content_html, url } }`；失败返回 `{ ok: false, error: "blocked|network|unsupported" }`。完整部署与安全约束见 [`server/parse-service/README.md`](server/parse-service/README.md)。
 
-## Translations
+## 解析覆盖
 
-Translations live in [`apps/web/lib/i18n/locales`](apps/web/lib/i18n/locales), one `translation.json` per language, with English (`en`) as the source. To fix or improve a translation, open a pull request that edits the relevant file.
+| 站点 | 方式 | 状态 |
+|---|---|---|
+| 少数派 / 爱范儿 / 极客公园等公开 CMS | 通用静态解析 | 已实测 |
+| 微信公众号 `mp.weixin.qq.com` | 站点适配器 | 已实测（正文 + 图片） |
+| 掘金 `juejin.cn` | 站点适配器 | 已实测 |
+| 36氪 / 知乎专栏 | 反爬 | 返回 `blocked`，需要浏览器兜底时再升级规格 |
 
-## Karakeep Cloud ☁️
+## 许可证
 
-If you're not comfortable with self-hosting, you can use our managed Karakeep cloud at [cloud.karakeep.com](https://cloud.karakeep.com). Cloud subscriptions support the development of Karakeep.
+ReadKeep 自研部分（`android-app/`、`server/parse-service/`、`docs/design/`、`docs/adr/`）采用 **MIT License**，见 [`LICENSE-MIT`](LICENSE-MIT)。
 
-## One-click Deployment 🚀
-
-Want to self-host without setting up a server by hand? Hostinger has a one-click Karakeep template that deploys the full stack on your own VPS. Use the code `KARAKEEP10` for 10% off annual plans. Check out the [Hostinger guide](https://docs.karakeep.com/Installation/hostinger) for a walkthrough. Hostinger shares some of its revenue with the maintainer.
-
-[![Deploy on Hostinger](https://assets.hostinger.com/vps/deploy.svg)](https://www.hostg.xyz/aff_c?offer_id=815&aff_id=243872&url_id=6969)
-
-## Support
-
-If you're enjoying using Karakeep, drop a ⭐️ on the repo!
-
-<a href="https://www.buymeacoffee.com/mbassem" target="_blank"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me A Coffee" style="height: 60px !important;width: 217px !important;" ></a>
-
-## Community Channels
-
-- Join us on [Discord](https://discord.gg/NrgeYywsFh).
-- Follow us on Twitter: [@karakeep_app](https://x.com/karakeep_app).
-
-## License
-
-Karakeep is licensed under [AGPL-3.0](https://github.com/karakeep-app/karakeep/blob/main/LICENSE) and owned by [Localhost Labs Ltd](https://localhostlabs.co.uk).
-
-## Star History
-
-[![Star History Chart](https://api.star-history.com/svg?repos=karakeep-app/karakeep&type=Date)](https://star-history.com/#karakeep-app/karakeep&Date)
+本仓库 fork 自 [Karakeep](https://github.com/karakeep-app/karakeep)，上游代码及其衍生部分继续遵循 **AGPL-3.0**，见 [`LICENSE`](LICENSE)。对外分发或修改上游部分时请同时遵守 AGPL-3.0。
