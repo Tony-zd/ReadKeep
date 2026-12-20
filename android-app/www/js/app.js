@@ -23,7 +23,7 @@ const S={
   toastTimer:null
 };
 const $=s=>document.querySelector(s);
-const APP_VERSION='1.0.7 (8)';
+const APP_VERSION='1.0.8 (9)';
 const view=$('#view');
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const reEsc=s=>String(s).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
@@ -180,6 +180,20 @@ async function viewSettings(){
 
 /* ============ 阅读器 ============ */
 const PAGE_GAP=36;
+const WECHAT_IMG_RE=/(^|\.)(qpic\.cn|qlogo\.cn)$/i;
+/* 微信图片有 Referer 防盗链：已由服务端重写的保持不动，旧文章在此兜底改写 */
+function proxiedImgSrc(raw){
+  const s=String(raw||'').trim();
+  if(!/^https?:\/\//i.test(s))return s;
+  try{
+    const u=new URL(s);
+    if(/\/api\/image$/i.test(u.pathname))return s;
+    if(WECHAT_IMG_RE.test(u.hostname)&&window.ParseClient&&window.ParseClient.imageProxy){
+      return window.ParseClient.imageProxy(s);
+    }
+  }catch(e){}
+  return s;
+}
 function blocksOf(a){
   if(a._blocks)return a._blocks;
   const box=document.createElement('div');box.innerHTML=a.content_html||'';
@@ -190,7 +204,7 @@ function blocksOf(a){
     blocks.push({type:'p',text,pi:pi++});
   };
   const addImg=raw=>{
-    const src=String(raw||'').trim();
+    const src=proxiedImgSrc(raw);
     if(src&&!/^data:/i.test(src))blocks.push({type:'img',src});
   };
   const visit=node=>{

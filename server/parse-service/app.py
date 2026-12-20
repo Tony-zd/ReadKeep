@@ -14,6 +14,7 @@
 """
 from __future__ import annotations
 
+import hashlib
 import html as html_lib
 import ipaddress
 import json
@@ -25,11 +26,11 @@ import threading
 import time
 from collections import defaultdict, deque
 from typing import Dict, List, Optional, Tuple
-from urllib.parse import urljoin, urlparse
+from urllib.parse import quote, urljoin, urlparse
 
 import requests
 import trafilatura
-from flask import Flask, jsonify, request
+from flask import Flask, Response, jsonify, request
 from lxml import html as lxml_html
 
 logging.basicConfig(
@@ -38,13 +39,38 @@ logging.basicConfig(
 )
 log = logging.getLogger("readkeep.parse")
 
-APP_VERSION = "0.2.0"
+APP_VERSION = "0.3.0"
 MAX_BODY_BYTES = 8 * 1024
 MAX_HTML_BYTES = 5 * 1024 * 1024
 FETCH_TIMEOUT = (8, 20)
 MAX_REDIRECTS = 5
 MIN_TEXT_CHARS = 200
 RATE_LIMIT_PER_MINUTE = int(os.environ.get("READKEEP_RATE_LIMIT", "30"))
+
+# 图片代理：微信图片按 Referer 防盗链，服务端带微信 Referer 抓取后转给客户端。
+IMAGE_CACHE_DIR = os.environ.get(
+    "READKEEP_IMAGE_CACHE", "/opt/readkeep-parse/cache/images"
+)
+IMAGE_CACHE_MAX_BYTES = int(
+    os.environ.get("READKEEP_IMAGE_CACHE_MAX", str(300 * 1024 * 1024))
+)
+MAX_IMAGE_BYTES = 8 * 1024 * 1024
+IMAGE_TIMEOUT = (8, 20)
+MAX_IMAGE_REDIRECTS = 3
+IMAGE_RATE_LIMIT_PER_MINUTE = int(os.environ.get("READKEEP_IMAGE_RATE_LIMIT", "300"))
+PUBLIC_BASE = (
+    os.environ.get("READKEEP_PUBLIC_BASE") or "http://161.33.136.63:3000"
+).rstrip("/")
+
+IMAGE_TYPES = {
+    "image/png": "png",
+    "image/jpeg": "jpg",
+    "image/jpg": "jpg",
+    "image/webp": "webp",
+    "image/gif": "gif",
+    "image/avif": "avif",
+    "image/bmp": "bmp",
+}
 
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -71,20 +97,21 @@ _rate_lock = threading.Lock()
 _rate_hits: Dict[str, deque] = defaultdict(deque)
 
 
-def _allow_request(ip: str) -> bool:
+def _allow_request(ip: str, limit: int = RATE_LIMIT_PER_MINUTE, bucket: str = "parse") -> bool:
     now = time.time()
+    key = bucket + ":" + ip
     with _rate_lock:
-        hits = _rate_hits[ip]
+        hits = _rate_hits[key]
         while hits and now - hits[0] > 60:
             hits.popleft()
-        if len(hits) >= RATE_LIMIT_PER_MINUTE:
+        if len(hits) >= limit:
             return False
         hits.append(now)
         # 防止大量不同 IP 撑爆字典
         if len(_rate_hits) > 5000:
-            for key in list(_rate_hits.keys())[:1000]:
-                if key != ip:
-                    _rate_hits.pop(key, None)
+            for old_key in list(_rate_hits.keys())[:1000]:
+                if old_key != key:
+                    _rate_hits.pop(old_key, None)
         return True
 
 
@@ -206,6 +233,191 @@ def _fetch_html(url: str) -> Tuple[Optional[str], str, str]:
         return None, "network", current
     finally:
         session.close()
+
+
+def _is_wechat_image(url: str) -> bool:
+    host = (urlparse(url).hostname or "").lower()
+    return host.endswith(".qpic.cn") or host.endswith(".qlogo.cn")
+
+
+def _proxy_image_url(url: str) -> str:
+    """微信图片改走服务端代理；其他站点保持原地址（客户端直连）。"""
+    if not url or not _is_wechat_image(url):
+        return url
+    return PUBLIC_BASE + "/api/image?url=" + quote(url, safe="")
+
+
+def _image_referer(url: str) -> str:
+    host = (urlparse(url).hostname or "").lower()
+    if host.endswith(".qpic.cn") or host.endswith(".qlogo.cn"):
+        return "https://mp.weixin.qq.com/"
+    return "https://%s/" % host if host else ""
+
+
+def _sniff_image_type(data: bytes) -> str:
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    if data[:6] in (b"GIF87a", b"GIF89a"):
+        return "image/gif"
+    if data[:2] == b"BM":
+        return "image/bmp"
+    return ""
+
+
+def _fetch_image(url: str) -> Tuple[Optional[bytes], str, str]:
+    """抓取图片字节，返回 (bytes, content_type, error)。"""
+    session = requests.Session()
+    headers = {
+        "User-Agent": USER_AGENT,
+        "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+        "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
+    }
+    current = url
+    try:
+        for _ in range(MAX_IMAGE_REDIRECTS + 1):
+            ok, error = _validate_url(current)
+            if not ok:
+                return None, "", error
+            req_headers = dict(headers)
+            referer = _image_referer(current)
+            if referer:
+                req_headers["Referer"] = referer
+            try:
+                resp = session.get(
+                    current,
+                    headers=req_headers,
+                    timeout=IMAGE_TIMEOUT,
+                    stream=True,
+                    allow_redirects=False,
+                )
+            except requests.Timeout:
+                return None, "", "network"
+            except requests.RequestException as exc:
+                log.info("image fetch failed url=%s err=%s", current, exc)
+                return None, "", "network"
+
+            with resp:
+                if resp.status_code in (301, 302, 303, 307, 308):
+                    location = resp.headers.get("Location")
+                    if not location:
+                        return None, "", "network"
+                    current = urljoin(current, location)
+                    continue
+                if resp.status_code >= 400:
+                    return None, "", "blocked"
+
+                chunks: List[bytes] = []
+                size = 0
+                for chunk in resp.iter_content(chunk_size=65536):
+                    if not chunk:
+                        continue
+                    remaining = MAX_IMAGE_BYTES - size
+                    if remaining <= 0:
+                        break
+                    chunks.append(chunk[:remaining])
+                    size += min(len(chunk), remaining)
+                    if size >= MAX_IMAGE_BYTES:
+                        break
+                data = b"".join(chunks)
+                if not data:
+                    return None, "", "network"
+
+                ctype = (
+                    (resp.headers.get("Content-Type") or "")
+                    .split(";")[0]
+                    .strip()
+                    .lower()
+                )
+                if ctype not in IMAGE_TYPES:
+                    ctype = _sniff_image_type(data)
+                    if not ctype:
+                        return None, "", "unsupported"
+                return data, ctype, ""
+        return None, "", "network"
+    finally:
+        session.close()
+
+
+_image_cache_lock = threading.Lock()
+_last_prune_ts = 0.0
+
+
+def _image_cache_file(url: str, ext: str) -> str:
+    digest = hashlib.sha256(url.encode("utf-8")).hexdigest()
+    return os.path.join(IMAGE_CACHE_DIR, digest[:2], digest + "." + ext)
+
+
+def _cache_get_image(url: str) -> Optional[Tuple[bytes, str]]:
+    digest = hashlib.sha256(url.encode("utf-8")).hexdigest()
+    sub = os.path.join(IMAGE_CACHE_DIR, digest[:2])
+    for ctype, ext in IMAGE_TYPES.items():
+        path = os.path.join(sub, digest + "." + ext)
+        if not os.path.isfile(path):
+            continue
+        try:
+            with open(path, "rb") as fh:
+                data = fh.read()
+            if data:
+                os.utime(path, None)
+                return data, ctype
+        except OSError:
+            return None
+    return None
+
+
+def _prune_image_cache() -> None:
+    global _last_prune_ts
+    now = time.time()
+    if now - _last_prune_ts < 120:
+        return
+    _last_prune_ts = now
+    entries = []
+    total = 0
+    try:
+        for root, _dirs, files in os.walk(IMAGE_CACHE_DIR):
+            for name in files:
+                path = os.path.join(root, name)
+                try:
+                    st = os.stat(path)
+                except OSError:
+                    continue
+                entries.append((st.st_mtime, st.st_size, path))
+                total += st.st_size
+    except OSError:
+        return
+    if total <= IMAGE_CACHE_MAX_BYTES:
+        return
+    target = int(IMAGE_CACHE_MAX_BYTES * 0.8)
+    entries.sort(key=lambda item: item[0])
+    for _mtime, size, path in entries:
+        if total <= target:
+            break
+        try:
+            os.remove(path)
+            total -= size
+        except OSError:
+            pass
+
+
+def _cache_put_image(url: str, data: bytes, ctype: str) -> None:
+    ext = IMAGE_TYPES.get(ctype)
+    if not ext:
+        return
+    with _image_cache_lock:
+        try:
+            path = _image_cache_file(url, ext)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            tmp = path + ".tmp%d" % threading.get_ident()
+            with open(tmp, "wb") as fh:
+                fh.write(data)
+            os.replace(tmp, path)
+            _prune_image_cache()
+        except OSError as exc:
+            log.info("image cache write failed url=%s err=%s", url, exc)
 
 
 def _looks_blocked(raw_html: str) -> bool:
@@ -380,9 +592,10 @@ def _build_article(items, title: str, author: str, site: str, description: str, 
         if kind == "p":
             parts.append("<p>" + html_lib.escape(value, quote=False) + "</p>")
         else:
+            src = _proxy_image_url(value)
             parts.append(
                 '<figure class="rd-fig"><img src="'
-                + html_lib.escape(value, quote=True)
+                + html_lib.escape(src, quote=True)
                 + '" alt="" loading="lazy"></figure>'
             )
     words = len(compact)
@@ -562,6 +775,36 @@ def parse_endpoint():
         result.get("error", ""),
     )
     return jsonify(result)
+
+
+@app.route("/api/image", methods=["GET", "OPTIONS"])
+def image_endpoint():
+    if request.method == "OPTIONS":
+        return ("", 204)
+
+    client_ip = request.headers.get("X-Forwarded-For", request.remote_addr or "unknown")
+    client_ip = client_ip.split(",")[0].strip()
+    if not _allow_request(client_ip, limit=IMAGE_RATE_LIMIT_PER_MINUTE, bucket="image"):
+        return Response("", status=429)
+
+    url = (request.args.get("url") or "").strip()
+    if not url or len(url) > 2048:
+        return Response("", status=400)
+    if urlparse(url).scheme not in ("http", "https"):
+        return Response("", status=400)
+
+    cached = _cache_get_image(url)
+    if cached:
+        data, ctype = cached
+    else:
+        data, ctype, error = _fetch_image(url)
+        if not data:
+            return Response("", status=404 if error == "blocked" else 502)
+        _cache_put_image(url, data, ctype)
+
+    resp = Response(data, mimetype=ctype)
+    resp.headers["Cache-Control"] = "public, max-age=604800, immutable"
+    return resp
 
 
 if __name__ == "__main__":

@@ -27,7 +27,7 @@ assert "new ActionMode()" in webview_java and "getMenu() { return menu; }" in we
 assert "com.readkeep.app.ReaderWebView" in layout, "Capacitor 布局未替换为 ReaderWebView"
 appjs = (www / "js" / "app.js").read_text(encoding="utf-8")
 gradle = (root / "android-app" / "android" / "app" / "build.gradle").read_text(encoding="utf-8")
-assert "APP_VERSION='1.0.7 (8)'" in appjs, "应用内版本号未更新"
+assert "APP_VERSION='1.0.8 (9)'" in appjs, "应用内版本号未更新"
 assert "applyNativeSafeTop" in appjs and "getStatusBarHeightCss" in appjs, "未接入原生状态栏安全区"
 assert "injectIcons(menu)" in appjs, "标注菜单未注入图标"
 assert "showAnnoMenu" in appjs and "hl-remove" in appjs, "已有标记点击菜单/取消标记未实现"
@@ -45,7 +45,12 @@ assert "reader-type-close" in appjs and "setTypePanel" in appjs, "排版面板�
 assert "tapzone" not in (www / "index.html").read_text(encoding="utf-8"), "隐形翻页热区未移除"
 parsejs = (www / "js" / "parse.js").read_text(encoding="utf-8")
 assert "rk_service_mode')||'remote'" in parsejs and "http://161.33.136.63:3000" in parsejs, "ParseClient 默认远端配置未更新"
-assert "versionCode 8" in gradle and 'versionName "1.0.7"' in gradle, "APK 版本号未升级"
+assert "versionCode 9" in gradle and 'versionName "1.0.8"' in gradle, "APK 版本号未升级"
+assert "proxiedImgSrc" in appjs and "WECHAT_IMG_RE" in appjs, "微信图片代理重写未实现"
+parsejs = (www / "js" / "parse.js").read_text(encoding="utf-8")
+assert "imageProxy" in parsejs and "/api/image?url=" in parsejs, "ParseClient 未提供图片代理地址"
+serverpy = (root / "server" / "parse-service" / "app.py").read_text(encoding="utf-8")
+assert '"/api/image"' in serverpy and "mp.weixin.qq.com" in serverpy and "_proxy_image_url" in serverpy, "服务端图片代理未实现"
 for tag in ('css/tokens.css', 'css/app.css', 'js/icons.js', 'js/db.js', 'js/parse.js', 'js/app.js'):
     html = html.replace(f'"{tag}"', f'"{base}{tag}"')
 
@@ -149,6 +154,10 @@ const out=[];const ok=(n,c)=>out.push((c?'PASS':'FAIL')+' '+n);
     }
     const blk=APP.blocksOf({content_html:'<p>正文一</p><figure><img src="https://example.com/a.jpg"></figure><p>正文二</p>'});
     ok('image block parsed in order', blk.length===3 && blk[1].type==='img' && blk[2].pi===1);
+    const wblk=APP.blocksOf({content_html:'<p>微信图</p><figure><img src="https://mmbiz.qpic.cn/mmbiz_png/abc/640?wx_fmt=png"></figure><figure><img src="https://example.com/b.jpg"></figure><figure><img src="http://161.33.136.63:3000/api/image?url=https%3A%2F%2Fmmbiz.qpic.cn%2Fx"></figure>'});
+    ok('wechat image rewritten to proxy', wblk[1].type==='img' && wblk[1].src.startsWith('http://161.33.136.63:3000/api/image?url=') && wblk[1].src.includes(encodeURIComponent('https://mmbiz.qpic.cn/mmbiz_png/abc/640?wx_fmt=png')));
+    ok('normal image untouched', wblk[2].type==='img' && wblk[2].src==='https://example.com/b.jpg');
+    ok('proxied image not double-wrapped', wblk[3].type==='img' && wblk[3].src==='http://161.33.136.63:3000/api/image?url=https%3A%2F%2Fmmbiz.qpic.cn%2Fx');
     q('[data-act="reader-type"]').click(); await sleep(60);
     ok('type panel opens', !q('#typePanel').hidden);
     q('[data-act="reader-type"]').click(); await sleep(60);

@@ -68,10 +68,19 @@ async function remoteParse(url,service){
   return{ok:true,article:data.article};
 }
 
+function serviceUrl(){
+  return (localStorage.getItem('rk_service_url')||'http://161.33.136.63:3000').replace(/\/$/,'');
+}
+
 window.ParseClient={
+  serviceUrl,
+  /* 微信图片走服务端代理，绕开 Referer 防盗链；已代理的地址原样返回 */
+  imageProxy(url){
+    return serviceUrl()+'/api/image?url='+encodeURIComponent(url);
+  },
   async parse(url){
     const mode=(localStorage.getItem('rk_service_mode')||'remote');
-    const service=localStorage.getItem('rk_service_url')||'http://161.33.136.63:3000';
+    const service=serviceUrl();
     if(mode==='remote'&&service){
       try{return await remoteParse(url,service)}catch(e){
         return{ok:false,error:'network',url,message:String(e&&e.message||e)}
