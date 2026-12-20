@@ -1,5 +1,22 @@
 # Changelog
 
+## v1.0.8 — 2026-12-20
+
+### 修复
+
+- 修复微信公众号文章图片显示“未经允许，不可使用”防盗链占位图的问题。
+- 解析服务新增 `GET /api/image?url=` 图片代理：服务端带 `https://mp.weixin.qq.com/` Referer 抓取，落盘缓存（默认 300MiB 上限、LRU 清理），仅允许图片类型、单张上限 8MiB、复用 SSRF 校验。
+- 解析结果中微信图片（`*.qpic.cn` / `*.qlogo.cn`）自动改写为代理地址；Android 端对已收藏旧文章在渲染时兜底重写，无需重新解析。
+
+### 发布信息
+
+- 包名：`com.readkeep.app`
+- versionCode：9
+- 最低 Android 6.0（API 23）
+- 解析服务版本：0.3.0
+- APK MD5：`d246d54c621b442cfd7c7cb35909c2bd`
+- 签名证书 SHA-256：`10bf2ef4cf1a978ad8660b530f570dd31d4ab6ccec56dcdd24a933bc176536b6`
+
 ## v1.0.7 — 2026-12-20
 
 首个正式版本。
