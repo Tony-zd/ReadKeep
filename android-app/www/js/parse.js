@@ -70,8 +70,8 @@ async function remoteParse(url,service){
 
 window.ParseClient={
   async parse(url){
-    const mode=(localStorage.getItem('rk_service_mode')||'mock');
-    const service=localStorage.getItem('rk_service_url')||'http://10.0.0.8:3000';
+    const mode=(localStorage.getItem('rk_service_mode')||'remote');
+    const service=localStorage.getItem('rk_service_url')||'http://161.33.136.63:3000';
     if(mode==='remote'&&service){
       try{return await remoteParse(url,service)}catch(e){
         return{ok:false,error:'network',url,message:String(e&&e.message||e)}

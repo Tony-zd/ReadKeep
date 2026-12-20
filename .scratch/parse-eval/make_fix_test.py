@@ -25,10 +25,13 @@ assert "new ActionMode()" in webview_java and "getMenu() { return menu; }" in we
 assert "com.readkeep.app.ReaderWebView" in layout, "Capacitor 布局未替换为 ReaderWebView"
 appjs = (www / "js" / "app.js").read_text(encoding="utf-8")
 gradle = (root / "android-app" / "android" / "app" / "build.gradle").read_text(encoding="utf-8")
-assert "APP_VERSION='1.0.2 (3)'" in appjs, "应用内版本号未更新"
+assert "APP_VERSION='1.0.3 (4)'" in appjs, "应用内版本号未更新"
 assert "touchstart',armSelectionSuppression" in appjs, "未在 touchstart 预置位抑制标志"
 assert "contextmenu" in appjs and "e.preventDefault()" in appjs, "未加 contextmenu 辅助拦截"
-assert "versionCode 3" in gradle and 'versionName "1.0.2"' in gradle, "APK 版本号未升级"
+assert "http://161.33.136.63:3000" in appjs, "应用内未切到远端解析默认地址"
+parsejs = (www / "js" / "parse.js").read_text(encoding="utf-8")
+assert "rk_service_mode')||'remote'" in parsejs and "http://161.33.136.63:3000" in parsejs, "ParseClient 默认远端配置未更新"
+assert "versionCode 4" in gradle and 'versionName "1.0.3"' in gradle, "APK 版本号未升级"
 for tag in ('css/tokens.css', 'css/app.css', 'js/icons.js', 'js/db.js', 'js/parse.js', 'js/app.js'):
     html = html.replace(f'"{tag}"', f'"{base}{tag}"')
 

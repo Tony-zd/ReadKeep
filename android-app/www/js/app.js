@@ -22,7 +22,7 @@ const S={
   toastTimer:null
 };
 const $=s=>document.querySelector(s);
-const APP_VERSION='1.0.2 (3)';
+const APP_VERSION='1.0.3 (4)';
 const view=$('#view');
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const reEsc=s=>String(s).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
@@ -149,6 +149,8 @@ function fmtTime(iso){
 /* ============ 设置 ============ */
 async function viewSettings(){
   const stats=await DB.stats();
+  const svcMode=localStorage.getItem('rk_service_mode')||'remote';
+  const svcUrl=localStorage.getItem('rk_service_url')||'http://161.33.136.63:3000';
   return `<div class="page"><div class="ph"><div><h2>设置</h2><div class="sub">仅本机数据 · 无账号</div></div></div>
     <div class="sec-t">阅读偏好</div><div class="setgroup">
       <div class="setrow"><div class="lbl">默认字号<small>阅读器初始值</small></div><div class="stepper"><button data-act="set-fs" data-v="-1">−</button><b>${S.fs}</b><button data-act="set-fs" data-v="1">+</button></div></div>
@@ -158,7 +160,7 @@ async function viewSettings(){
     <div class="sec-t">数据</div><div class="setgroup">
       <div class="stat"><div><b>${stats.articles}</b><span>篇文章</span></div><div><b>${stats.imgs}</b><span>张图片</span></div><div><b>${stats.mb}</b><span>MB</span></div></div>
       <div class="setrow"><div class="lbl">导出全部数据<small>JSON，可直接备份带走</small></div><button class="btn sm" data-act="export-all">${icon('download')}导出</button></div>
-      <div class="setrow"><div class="lbl">解析服务<small>当前：mock（甲骨文到位后切 remote）</small></div><button class="btn sm" data-act="service">设置</button></div>
+      <div class="setrow"><div class="lbl">解析服务<small>${svcMode==='remote'?'当前：远端 '+esc(svcUrl):'当前：内置样例（mock）'}</small></div><button class="btn sm" data-act="service">设置</button></div>
     </div>
     <div class="sec-t">关于</div><div class="setgroup">
       <div class="setrow"><div class="lbl">版本</div><div class="val">${APP_VERSION}</div></div>
@@ -327,11 +329,11 @@ async function sheetManual(){
     <button class="btn primary block" data-act="man-save">保存到书柜</button>`;
 }
 function sheetService(){
-  const mode=localStorage.getItem('rk_service_mode')||'mock';
-  const url=localStorage.getItem('rk_service_url')||'http://10.0.0.8:3000';
-  $('#sheet').innerHTML=`<div class="grip"></div><h3>解析服务</h3><div class="lead">mock：内置样例数据；remote：对接甲骨文上的解析服务。</div>
+  const mode=localStorage.getItem('rk_service_mode')||'remote';
+  const url=localStorage.getItem('rk_service_url')||'http://161.33.136.63:3000';
+  $('#sheet').innerHTML=`<div class="grip"></div><h3>解析服务</h3><div class="lead">remote：甲骨文轻量解析服务（静态正文提取）；mock：内置样例数据。</div>
     <div class="seg" style="margin-bottom:12px">${[['mock','内置样例'],['remote','远端服务']].map(([v,n])=>`<button data-act="svc-mode" data-v="${v}" class="${mode===v?'on':''}">${n}</button>`).join('')}</div>
-    <input class="field" id="svcUrl" value="${esc(url)}" placeholder="服务地址，如 http://10.0.0.8:3000">
+    <input class="field" id="svcUrl" value="${esc(url)}" placeholder="服务地址，如 http://161.33.136.63:3000">
     <button class="btn primary block" data-act="svc-save">保存</button>`;
 }
 function sheetNewNote(){
