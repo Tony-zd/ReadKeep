@@ -5,7 +5,7 @@
   --sans:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
   --fs-base:16px; --fs-sm:.75rem; --fs-xs:.6875rem;
   --touch-h:48px; --radius:12px; --radius-sm:9px;
-  --safe-top:env(safe-area-inset-top,0px); --safe-bottom:env(safe-area-inset-bottom,0px);
+  --safe-top:28px; --safe-bottom:env(safe-area-inset-bottom,0px);
   --tabbar-h:calc(64px + var(--safe-bottom));
   --lh-body:1.95;
 }

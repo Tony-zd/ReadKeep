@@ -23,11 +23,18 @@ const S={
   toastTimer:null
 };
 const $=s=>document.querySelector(s);
-const APP_VERSION='1.0.5 (6)';
+const APP_VERSION='1.0.6 (7)';
 const view=$('#view');
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const reEsc=s=>String(s).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
 const icon=i=>`<span class="i" data-i="${i}"></span>`;
+function applyNativeSafeTop(){
+  try{
+    const v=window.ReadKeepNative?.getStatusBarHeightCss?.();
+    if(typeof v==='number'&&v>0)document.documentElement.style.setProperty('--safe-top',v+'px');
+  }catch(err){/* 浏览器预览无原生桥接时使用 CSS 回退值 */}
+}
+applyNativeSafeTop();
 
 /* ============ 主题 ============ */
 function applyTheme(){document.documentElement.dataset.theme=S.theme;document.body.dataset.theme=S.theme}
@@ -234,10 +241,12 @@ function updatePageUi(){
   const pages=S._pages||1;
   $('#rdBar').style.width=(((S.rdPage+1)/pages)*100)+'%';
   $('#rdInfo').innerHTML=`<button class="rd-pg" data-act="rd-prev" ${S.rdPage<=0?'disabled':''} aria-label="上一页">‹</button><span>${S.rdPage+1} / ${pages}</span><button class="rd-pg" data-act="rd-next" ${S.rdPage>=pages-1?'disabled':''} aria-label="下一页">›</button>`;
-  $('#drawer').querySelectorAll('[data-p]').forEach(btn=>{
-    const el=$('#rdInner').querySelector(`p[data-p="${btn.dataset.p}"]`);
-    btn.classList.toggle('on',!!el&&pageOfEl(el)===S.rdPage);
-  });
+  if(!$('#drawer').hidden){
+    $('#drawer').querySelectorAll('[data-p]').forEach(btn=>{
+      const el=$('#rdInner').querySelector(`p[data-p="${btn.dataset.p}"]`);
+      btn.classList.toggle('on',!!el&&pageOfEl(el)===S.rdPage);
+    });
+  }
 }
 function applyPageTransform(animate=true){
   const inner=$('#rdInner');
@@ -365,18 +374,18 @@ $('#rdArt')?.addEventListener('scroll',()=>{
   rdScrollRaf=requestAnimationFrame(()=>{rdScrollRaf=0;updateScrollProgress()});
 },{passive:true});
 $('#rdArt')?.addEventListener('error',e=>{
-  if(e.target&&e.target.tagName==='IMG')e.target.closest('.rd-fig')?.classList.add('broken');
+  if(e.target&&e.target.tagName==='IMG'){
+    e.target.closest('.rd-fig')?.classList.add('broken');
+    if(S.reader&&S.turnMode==='page')scheduleLayoutPages();
+  }
 },true);
 let rdLayoutRaf=0;
 function scheduleLayoutPages(){
   if(rdLayoutRaf)return;
   rdLayoutRaf=requestAnimationFrame(()=>{rdLayoutRaf=0;if(S.reader&&S.turnMode==='page')layoutPages()});
 }
-$('#rdArt')?.addEventListener('load',e=>{
-  if(e.target&&e.target.tagName==='IMG'&&S.reader&&S.turnMode==='page')scheduleLayoutPages();
-},true);
 window.addEventListener('resize',()=>{if(S.reader&&S.turnMode==='page')scheduleLayoutPages()});
-let rdTouchStart=null;
+let rdTouchStart=null,rdSuppressClickUntil=0;
 $('#rdArt')?.addEventListener('touchstart',e=>{
   if(S.turnMode!=='page'||e.touches.length!==1){rdTouchStart=null;return}
   rdTouchStart={x:e.touches[0].clientX,y:e.touches[0].clientY,t:Date.now()};
@@ -385,14 +394,21 @@ $('#rdArt')?.addEventListener('touchend',e=>{
   if(!rdTouchStart||S.turnMode!=='page')return;
   const t=e.changedTouches[0],dx=t.clientX-rdTouchStart.x,dy=t.clientY-rdTouchStart.y,dt=Date.now()-rdTouchStart.t;
   rdTouchStart=null;
-  if(window.getSelection()&&window.getSelection().toString())return;
-  if(dt>650||Math.abs(dx)<58||Math.abs(dx)<Math.abs(dy)*1.5)return;
+  if(window.getSelection()&&window.getSelection().toString()){rdSuppressClickUntil=Date.now()+350;return}
+  if(dt>450){rdSuppressClickUntil=Date.now()+450;return}
+  if(Math.abs(dx)<58||Math.abs(dx)<Math.abs(dy)*1.5)return;
+  rdSuppressClickUntil=Date.now()+350;
   goPage(S.rdPage+(dx<0?1:-1));
 },{passive:true});
 
 /* ============ 覆盖层 ============ */
 async function openSheet(kind,payload){S.sheet={kind,payload};await renderSheetState()}
-async function closeSheet(){S.sheet=null;await renderSheetState()}
+async function closeSheet(){
+  const cancelNote=!!(S.sheet&&S.sheet.kind==='newnote'&&S._pendingHl);
+  S.sheet=null;
+  await renderSheetState();
+  if(cancelNote){S._pendingHl=null;if(S.reader)await renderReader();}
+}
 async function renderSheetState(){
   const on=!!S.sheet;
   $('#scrim').hidden=!on;$('#sheet').hidden=!on;
@@ -493,7 +509,10 @@ function sheetNewNote(){
     <div class="lead">锚定方式：quote + 前后文 + 段序，正文重解析后不错位。</div>
     <div class="alert" style="border-left-color:var(--accent)">${icon('notes')}<div>${esc(quote)}</div></div>
     <textarea class="field" id="newNoteText" placeholder="你的想法…"></textarea>
-    <button class="btn primary block" data-act="note-save">保存批注</button>`;
+    <div style="display:flex;gap:8px;margin-top:4px">
+      <button class="btn" style="flex:1" data-act="note-cancel">取消</button>
+      <button class="btn primary" style="flex:1" data-act="note-save">保存批注</button>
+    </div>`;
 }
 async function sheetRdNotes(){
   const anns=S.rdId?await DB.annotationsByArticle(S.rdId):[];
@@ -613,7 +632,7 @@ $el.addEventListener('click',async e=>{
   if(act==='reader-turn'){await turn();return}
   if(act==='rd-prev'){goPage(S.rdPage-1);return}
   if(act==='rd-next'){goPage(S.rdPage+1);return}
-  if(act==='reader-toc'){setTypePanel(false);$('#drawer').hidden=false;$('#dmask').hidden=false;return}
+  if(act==='reader-toc'){setTypePanel(false);$('#drawer').hidden=false;$('#dmask').hidden=false;if(S.turnMode==='page')updatePageUi();return}
   if(act==='dmask-close'){$('#drawer').hidden=true;$('#dmask').hidden=true;return}
   if(act==='rd-jump'){
     const pi=+t.dataset.p;
@@ -656,6 +675,7 @@ $el.addEventListener('click',async e=>{
     toast(ok?'已复制':'复制失败，请手动选择');
     return;
   }
+  if(act==='note-cancel'){await closeSheet();toast('已取消批注');return}
   if(act==='note-save'){
     const val=($('#newNoteText')||{}).value?.trim();
     if(!val){toast('批注不能为空');return}
@@ -774,6 +794,7 @@ function showHlMenu(){
        <button data-act="hl-note" title="写批注">${icon('edit')}<span>批注</span></button>
        <button data-act="hl-copy" title="复制选中文字">${icon('copy')}<span>复制</span></button>
      </div>`;
+  injectIcons(menu);
   menu.hidden=false;
 
   /* offsetWidth 在显示后才有值，按真实尺寸夹在屏幕内 */
@@ -861,7 +882,13 @@ $('#scrim').addEventListener('click',()=>{
 $('#rdArt')?.addEventListener('click',e=>{
   if(e.target.closest('[data-act]')||e.target.closest('mark'))return;
   if(!$('#typePanel').hidden)return;
+  if(Date.now()<rdSuppressClickUntil)return;
   if(window.getSelection().toString())return;
+  if(S.turnMode==='page'){
+    const rect=$('#rdArt').getBoundingClientRect(),x=e.clientX-rect.left;
+    if(x<rect.width*0.35){goPage(S.rdPage-1);return}
+    if(x>rect.width*0.65){goPage(S.rdPage+1);return}
+  }
   $('#reader').classList.toggle('hidechrome');
 });
 document.addEventListener('keydown',e=>{

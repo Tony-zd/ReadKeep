@@ -13,6 +13,7 @@ html = (www / "index.html").read_text(encoding="utf-8")
 java = (root / "android-app" / "android" / "app" / "src" / "main" / "java" /
         "com" / "readkeep" / "app" / "MainActivity.java").read_text(encoding="utf-8")
 assert "addJavascriptInterface" in java and "setReaderSelectionActive" in java, "MainActivity 未暴露选区桥接"
+assert "getStatusBarHeightCss" in java and "status_bar_height" in java, "MainActivity 未暴露状态栏高度"
 webview_java = (root / "android-app" / "android" / "app" / "src" / "main" / "java" /
                 "com" / "readkeep" / "app" / "ReaderWebView.java").read_text(encoding="utf-8")
 layout = (root / "android-app" / "android" / "app" / "src" / "main" / "res" /
@@ -25,7 +26,11 @@ assert "new ActionMode()" in webview_java and "getMenu() { return menu; }" in we
 assert "com.readkeep.app.ReaderWebView" in layout, "Capacitor 布局未替换为 ReaderWebView"
 appjs = (www / "js" / "app.js").read_text(encoding="utf-8")
 gradle = (root / "android-app" / "android" / "app" / "build.gradle").read_text(encoding="utf-8")
-assert "APP_VERSION='1.0.5 (6)'" in appjs, "应用内版本号未更新"
+assert "APP_VERSION='1.0.6 (7)'" in appjs, "应用内版本号未更新"
+assert "applyNativeSafeTop" in appjs and "getStatusBarHeightCss" in appjs, "未接入原生状态栏安全区"
+assert "injectIcons(menu)" in appjs, "标注菜单未注入图标"
+assert "note-cancel" in appjs, "批注缺少取消入口"
+assert "rect.width*0.35" in appjs and "rect.width*0.65" in appjs, "未实现左右分块点击翻页"
 assert "touchstart',armSelectionSuppression" in appjs, "未在 touchstart 预置位抑制标志"
 assert "contextmenu" in appjs and "e.preventDefault()" in appjs, "未加 contextmenu 辅助拦截"
 assert "http://161.33.136.63:3000" in appjs, "应用内未切到远端解析默认地址"
@@ -37,7 +42,7 @@ assert "reader-type-close" in appjs and "setTypePanel" in appjs, "排版面板�
 assert "tapzone" not in (www / "index.html").read_text(encoding="utf-8"), "隐形翻页热区未移除"
 parsejs = (www / "js" / "parse.js").read_text(encoding="utf-8")
 assert "rk_service_mode')||'remote'" in parsejs and "http://161.33.136.63:3000" in parsejs, "ParseClient 默认远端配置未更新"
-assert "versionCode 6" in gradle and 'versionName "1.0.5"' in gradle, "APK 版本号未升级"
+assert "versionCode 7" in gradle and 'versionName "1.0.6"' in gradle, "APK 版本号未升级"
 for tag in ('css/tokens.css', 'css/app.css', 'js/icons.js', 'js/db.js', 'js/parse.js', 'js/app.js'):
     html = html.replace(f'"{tag}"', f'"{base}{tag}"')
 
@@ -80,6 +85,7 @@ const out=[];const ok=(n,c)=>out.push((c?'PASS':'FAIL')+' '+n);
       ok('native selection flag on', nativeFlag===true);
       ok('highlight has 4 colors', qa('#hlmenu [data-act="hl-color"]').length===4);
       ok('highlight has note and copy', !!q('#hlmenu [data-act="hl-note"]') && !!q('#hlmenu [data-act="hl-copy"]'));
+      ok('menu action icons injected', !!q('#hlmenu [data-act="hl-note"] svg') && !!q('#hlmenu [data-act="hl-copy"] svg'));
       ok('menu uses token surface', getComputedStyle(q('#hlmenu')).backgroundColor!=='rgb(32, 36, 43)');
       ok('menu has swatch group', !!q('#hlmenu .hl-swatches') && !!q('#hlmenu .hl-div'));
       const mrect=q('#hlmenu').getBoundingClientRect();
@@ -89,6 +95,18 @@ const out=[];const ok=(n,c)=>out.push((c?'PASS':'FAIL')+' '+n);
       ok('native selection flag off', nativeFlag===false);
       const anns=await APP.DB.annotationsByArticle(APP.S.rdId);
       ok('highlight persisted', anns.some(x=>x.type==='highlight'&&x.color==='yellow'));
+      const p2=qa('#rdArt p[data-p]').find(x=>x!==p&&!x.querySelector('mark'));
+      if(p2){
+        const r2=document.createRange();r2.selectNodeContents(p2);
+        const s2=window.getSelection();s2.removeAllRanges();s2.addRange(r2);
+        q('#hlmenu').hidden=true;document.dispatchEvent(new Event('selectionchange'));await sleep(120);
+        q('#hlmenu [data-act="hl-note"]').click(); await sleep(140);
+        ok('note sheet has cancel', !!q('[data-act="note-cancel"]'));
+        q('[data-act="note-cancel"]').click(); await sleep(240);
+        ok('note cancel clears pending', !APP.S._pendingHl && !q('#newNoteText'));
+      }else{
+        ok('second paragraph exists for note cancel', false);
+      }
     }else{
       ok('reader paragraph exists', false);
     }
@@ -103,6 +121,17 @@ const out=[];const ok=(n,c)=>out.push((c?'PASS':'FAIL')+' '+n);
     ok('pager next works', APP.S._pages<=1 || APP.S.rdPage===p0+1);
     if(APP.S.rdPage>0){q('[data-act="rd-prev"]').click(); await sleep(300);}
     ok('pager prev works', APP.S.rdPage===0);
+    const ar=art.getBoundingClientRect();
+    if(APP.S._pages>1){
+      art.dispatchEvent(new MouseEvent('click',{bubbles:true,clientX:ar.right-24,clientY:ar.top+80}));
+      await sleep(320);
+      ok('tap right block turns next', APP.S.rdPage===1);
+      art.dispatchEvent(new MouseEvent('click',{bubbles:true,clientX:ar.left+24,clientY:ar.top+80}));
+      await sleep(320);
+      ok('tap left block turns prev', APP.S.rdPage===0);
+    }else{
+      ok('tap blocks need multiple pages', false);
+    }
     const blk=APP.blocksOf({content_html:'<p>正文一</p><figure><img src="https://example.com/a.jpg"></figure><p>正文二</p>'});
     ok('image block parsed in order', blk.length===3 && blk[1].type==='img' && blk[2].pi===1);
     q('[data-act="reader-type"]').click(); await sleep(60);
