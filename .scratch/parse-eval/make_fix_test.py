@@ -19,13 +19,16 @@ layout = (root / "android-app" / "android" / "app" / "src" / "main" / "res" /
           "layout" / "capacitor_bridge_layout_main.xml").read_text(encoding="utf-8")
 assert "extends CapacitorWebView" in webview_java, "ReaderWebView 未继承 CapacitorWebView"
 assert "startActionMode(ActionMode.Callback callback, int type)" in webview_java, "ReaderWebView 未拦截 ActionMode 重载"
-assert "if (selectionMenuSuppressed) return null;" in webview_java, "ReaderWebView 未启用抑制开关"
+assert "if (selectionMenuSuppressed) return sentinelActionMode();" in webview_java, "ReaderWebView 未启用哨兵 ActionMode"
+assert "if (selectionMenuSuppressed) return null;" not in webview_java, "抑制分支禁止返回 null，否则取消选区"
+assert "new ActionMode()" in webview_java and "getMenu() { return menu; }" in webview_java, "哨兵 ActionMode 未实现"
 assert "com.readkeep.app.ReaderWebView" in layout, "Capacitor 布局未替换为 ReaderWebView"
 appjs = (www / "js" / "app.js").read_text(encoding="utf-8")
 gradle = (root / "android-app" / "android" / "app" / "build.gradle").read_text(encoding="utf-8")
-assert "APP_VERSION='1.0.1 (2)'" in appjs, "应用内版本号未更新"
+assert "APP_VERSION='1.0.2 (3)'" in appjs, "应用内版本号未更新"
 assert "touchstart',armSelectionSuppression" in appjs, "未在 touchstart 预置位抑制标志"
-assert "versionCode 2" in gradle and 'versionName "1.0.1"' in gradle, "APK 版本号未升级"
+assert "contextmenu" in appjs and "e.preventDefault()" in appjs, "未加 contextmenu 辅助拦截"
+assert "versionCode 3" in gradle and 'versionName "1.0.2"' in gradle, "APK 版本号未升级"
 for tag in ('css/tokens.css', 'css/app.css', 'js/icons.js', 'js/db.js', 'js/parse.js', 'js/app.js'):
     html = html.replace(f'"{tag}"', f'"{base}{tag}"')
 

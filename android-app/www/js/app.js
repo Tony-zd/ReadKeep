@@ -22,7 +22,7 @@ const S={
   toastTimer:null
 };
 const $=s=>document.querySelector(s);
-const APP_VERSION='1.0.1 (2)';
+const APP_VERSION='1.0.2 (3)';
 const view=$('#view');
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const reEsc=s=>String(s).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
@@ -622,6 +622,12 @@ $('#rdArt')?.addEventListener('touchstart',armSelectionSuppression,{passive:true
 $('#rdArt')?.addEventListener('mousedown',armSelectionSuppression);
 $('#rdArt')?.addEventListener('mouseup',scheduleHlMenu);
 $('#rdArt')?.addEventListener('touchend',scheduleHlMenu);
+$('#rdArt')?.addEventListener('contextmenu',e=>{
+  if(!S.reader)return;
+  e.preventDefault(); // DOM 层辅助拦截初始长按菜单
+  setNativeSelectionFlag(true);
+  scheduleHlMenu();
+});
 
 function applyHl(color,withNote){
   const r=activeHlRange();
