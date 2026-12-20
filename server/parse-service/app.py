@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import html as html_lib
 import ipaddress
+import json
 import logging
 import os
 import re
@@ -37,9 +38,9 @@ logging.basicConfig(
 )
 log = logging.getLogger("readkeep.parse")
 
-APP_VERSION = "0.1.0"
+APP_VERSION = "0.2.0"
 MAX_BODY_BYTES = 8 * 1024
-MAX_HTML_BYTES = 3 * 1024 * 1024
+MAX_HTML_BYTES = 5 * 1024 * 1024
 FETCH_TIMEOUT = (8, 20)
 MAX_REDIRECTS = 5
 MIN_TEXT_CHARS = 200
@@ -219,33 +220,35 @@ def _fallback_title(raw_html: str) -> str:
     return _clean_text(match.group(1))[:160]
 
 
-def _extract_article(raw_html: str, source_url: str, final_url: str) -> Optional[dict]:
-    meta = None
-    try:
-        meta = trafilatura.extract_metadata(raw_html)
-    except Exception as exc:  # metadata 失败不影响正文提取
-        log.info("metadata failed url=%s err=%s", source_url, exc)
+BLOCK_TAGS = {
+    "p", "div", "section", "article", "main", "h1", "h2", "h3", "h4", "h5", "h6",
+    "li", "blockquote", "pre", "figure", "figcaption",
+}
+SKIP_TAGS = {"script", "style", "noscript", "nav", "footer", "aside", "form", "svg"}
 
-    try:
-        content_raw = trafilatura.extract(
-            raw_html,
-            url=source_url,
-            output_format="html",
-            include_images=True,
-            include_links=False,
-            include_tables=False,
-            favor_recall=True,
-        )
-    except Exception as exc:
-        log.warning("extract failed url=%s err=%s", source_url, exc)
-        return None
 
-    if not content_raw or not isinstance(content_raw, str):
-        return None
+def _strip_noise(raw_html: str) -> str:
+    cleaned = re.sub(r"<script\b[^>]*>.*?</script>", "", raw_html, flags=re.I | re.S)
+    cleaned = re.sub(r"<style\b[^>]*>.*?</style>", "", cleaned, flags=re.I | re.S)
+    return cleaned
 
-    items: List[Tuple[str, str]] = []
+
+def _image_src(el, final_url: str) -> str:
+    for attr in ("data-src", "data-original", "data-actualsrc", "data-lazy", "src"):
+        value = (el.get(attr) or "").strip()
+        if not value or value.startswith("data:"):
+            continue
+        absolute = urljoin(final_url, value)
+        if absolute.startswith(("http://", "https://")):
+            return absolute
+    return ""
+
+
+def _walk_content(root, final_url: str):
+    """按 DOM 顺序把正文节点转成 ['p' 文本, 'img' URL] 块。"""
+    items = []
     imgs = 0
-    frag = None
+    buf = []
 
     def add_text(raw: str) -> None:
         text = _clean_text(raw)
@@ -255,67 +258,124 @@ def _extract_article(raw_html: str, source_url: str, final_url: str) -> Optional
             return
         items.append(("p", text))
 
+    def flush() -> None:
+        if buf:
+            add_text("".join(buf))
+            buf.clear()
+
     def add_image(el) -> None:
         nonlocal imgs
-        src = (el.get("src") or el.get("data-src") or el.get("data-original") or "").strip()
-        if not src or src.startswith("data:"):
+        src = _image_src(el, final_url)
+        if not src:
             return
-        absolute = urljoin(final_url, src)
-        if not absolute.startswith(("http://", "https://")):
+        if "res.wx.qq.com/t/wx_fed/we-emoji" in src:
             return
-        if items and items[-1][0] == "img" and items[-1][1] == absolute:
+        if items and items[-1] == ("img", src):
             return
         imgs += 1
-        items.append(("img", absolute))
+        items.append(("img", src))
 
     def walk(node) -> None:
-        for el in node:
-            tag = el.tag.lower() if isinstance(el.tag, str) else ""
-            if tag in ("p", "h2", "h3", "h4", "h5", "li", "blockquote"):
-                add_text(el.text_content())
-                for im in el.xpath(".//img | .//graphic"):
-                    add_image(im)
-            elif tag == "figure":
-                for im in el.xpath(".//img | .//graphic"):
-                    add_image(im)
-                caption = el.xpath("./figcaption")
-                if caption:
-                    add_text(caption[0].text_content())
+        if node.text:
+            buf.append(node.text)
+        for child in node:
+            tag = child.tag.lower() if isinstance(child.tag, str) else ""
+            if tag in SKIP_TAGS:
+                pass
             elif tag in ("img", "graphic"):
-                add_image(el)
+                flush()
+                add_image(child)
+            elif tag == "br":
+                buf.append("\n")
+            elif tag in BLOCK_TAGS:
+                flush()
+                walk(child)
+                flush()
             else:
-                walk(el)
+                walk(child)
+            if child.tail:
+                buf.append(child.tail)
 
+    walk(root)
+    flush()
+    return items, imgs
+
+
+def _first_text(doc, xpath: str) -> str:
     try:
-        frag = lxml_html.fragment_fromstring(content_raw, create_parent="div")
-        walk(frag)
-    except Exception as exc:
-        log.info("html parse failed url=%s err=%s", source_url, exc)
+        nodes = doc.xpath(xpath)
+    except Exception:
+        return ""
+    for node in nodes:
+        text = _clean_text(node.text_content() if hasattr(node, "text_content") else node)
+        if text:
+            return text
+    return ""
 
-    if not any(kind == "p" for kind, _ in items):
-        plain = _clean_text(" ".join(frag.itertext())) if frag is not None else _clean_text(content_raw)
-        for part in re.split(r"\n{2,}", plain):
-            add_text(part)
 
+def _meta_content(doc, *names: str) -> str:
+    for name in names:
+        try:
+            values = doc.xpath(
+                '//meta[@property="%s"]/@content | //meta[@name="%s"]/@content' % (name, name)
+            )
+        except Exception:
+            values = []
+        for value in values:
+            text = _clean_text(value)
+            if text:
+                return text
+    return ""
+
+
+def _jsonld_body(doc) -> str:
+    try:
+        scripts = doc.xpath('//script[contains(@type,"ld+json")]')
+    except Exception:
+        return ""
+    for script in scripts:
+        raw = script.text_content().strip()
+        if not raw:
+            continue
+        try:
+            data = json.loads(raw)
+        except Exception:
+            continue
+        stack = [data]
+        while stack:
+            obj = stack.pop()
+            if isinstance(obj, list):
+                stack.extend(obj)
+                continue
+            if not isinstance(obj, dict):
+                continue
+            body = obj.get("articleBody")
+            if isinstance(body, str) and len(_clean_text(body)) >= MIN_TEXT_CHARS:
+                return body
+            for value in obj.values():
+                if isinstance(value, (dict, list)):
+                    stack.append(value)
+    return ""
+
+
+def _build_article(items, title: str, author: str, site: str, description: str, final_url: str):
     text_blocks = [value for kind, value in items if kind == "p"]
     if not text_blocks:
         return None
-
     body_text = "\n\n".join(text_blocks)
     compact = re.sub(r"\s+", "", body_text)
     if len(compact) < MIN_TEXT_CHARS:
         return None
 
-    title = _clean_text(getattr(meta, "title", "")) or _fallback_title(raw_html)
     domain = urlparse(final_url).netloc.lower()
     if domain.startswith("www."):
         domain = domain[4:]
-    title = title or domain
-    author = _clean_text(getattr(meta, "author", ""))
-    site = _clean_text(getattr(meta, "sitename", "")) or domain
-    abs_text = _clean_text(getattr(meta, "description", "")) or text_blocks[0][:80]
+    title = _clean_text(title) or domain
+    author = _clean_text(author)
+    site = _clean_text(site) or domain
+    abs_text = _clean_text(description) or text_blocks[0][:80]
 
-    parts: List[str] = []
+    parts = []
     for kind, value in items:
         if kind == "p":
             parts.append("<p>" + html_lib.escape(value, quote=False) + "</p>")
@@ -325,7 +385,6 @@ def _extract_article(raw_html: str, source_url: str, final_url: str) -> Optional
                 + html_lib.escape(value, quote=True)
                 + '" alt="" loading="lazy"></figure>'
             )
-    content_html = "".join(parts)
     words = len(compact)
     mins = max(1, int(round(words / 400.0)))
     return {
@@ -336,11 +395,113 @@ def _extract_article(raw_html: str, source_url: str, final_url: str) -> Optional
         "abs": abs_text[:240],
         "words": words,
         "mins": mins,
-        "imgs": imgs,
-        "content_html": content_html,
+        "imgs": sum(1 for kind, _ in items if kind == "img"),
+        "content_html": "".join(parts),
         "url": final_url,
     }
 
+
+def _extract_with_adapter(raw_html: str, final_url: str, domain: str):
+    """站点适配器：固定结构站点优先专用选择器，绕过通用启发式漏抓。"""
+    if domain not in ("mp.weixin.qq.com", "juejin.cn"):
+        return None
+    try:
+        doc = lxml_html.fromstring(_strip_noise(raw_html))
+    except Exception:
+        return None
+
+    if domain == "mp.weixin.qq.com":
+        nodes = doc.xpath('//*[@id="js_content"]')
+        if not nodes:
+            return None
+        items, _ = _walk_content(nodes[0], final_url)
+        title = _first_text(doc, '//*[@id="activity-name"]') or _meta_content(doc, "og:title")
+        author = _first_text(doc, '//*[@id="js_name"]')
+        desc = _meta_content(doc, "og:description", "description")
+        return _build_article(items, title, author, "微信公众号", desc, final_url)
+
+    if domain == "juejin.cn":
+        nodes = doc.xpath('//*[contains(@class,"markdown-body")]')
+        if not nodes:
+            return None
+        root = max(nodes, key=lambda n: len(n.text_content()))
+        items, _ = _walk_content(root, final_url)
+        title = _first_text(doc, '//h1[contains(@class,"article-title")]') or _meta_content(doc, "og:title")
+        author = _first_text(doc, '//*[contains(@class,"author-name")]//*[contains(@class,"name")]')
+        desc = _meta_content(doc, "og:description", "description")
+        return _build_article(items, title, author, "掘金", desc, final_url)
+
+    return None
+
+
+def _items_chars(items) -> int:
+    return len(re.sub(r"\s+", "", "\n".join(value for kind, value in items if kind == "p")))
+
+
+def _extract_article(raw_html: str, source_url: str, final_url: str) -> Optional[dict]:
+    domain = urlparse(final_url).netloc.lower()
+    if domain.startswith("www."):
+        domain = domain[4:]
+
+    adapted = _extract_with_adapter(raw_html, final_url, domain)
+    if adapted:
+        return adapted
+
+    meta = None
+    try:
+        meta = trafilatura.extract_metadata(raw_html)
+    except Exception as exc:  # metadata 失败不影响正文提取
+        log.info("metadata failed url=%s err=%s", source_url, exc)
+
+    items = []
+    try:
+        content_raw = trafilatura.extract(
+            raw_html,
+            url=source_url,
+            output_format="html",
+            include_images=True,
+            include_links=False,
+            include_tables=False,
+            favor_recall=True,
+        )
+        if content_raw and isinstance(content_raw, str):
+            frag = lxml_html.fragment_fromstring(content_raw, create_parent="div")
+            items, _ = _walk_content(frag, final_url)
+    except Exception as exc:
+        log.warning("extract failed url=%s err=%s", source_url, exc)
+
+    if _items_chars(items) < MIN_TEXT_CHARS:
+        # 通用兜底：article/main 语义容器 → JSON-LD articleBody
+        try:
+            doc = lxml_html.fromstring(_strip_noise(raw_html))
+            candidates = doc.xpath('//article | //main | //*[@role="main"]')
+            best_items = []
+            for node in candidates:
+                its, _ = _walk_content(node, final_url)
+                if _items_chars(its) > _items_chars(best_items):
+                    best_items = its
+            if _items_chars(best_items) > _items_chars(items):
+                items = best_items
+            if _items_chars(items) < MIN_TEXT_CHARS:
+                body = _jsonld_body(doc)
+                if body:
+                    parts = re.split(r"\n{2,}|\r\n\r\n", body)
+                    if len(parts) <= 1:
+                        parts = re.split(r"\n+", body)
+                    jitems = [("p", _clean_text(part)) for part in parts if _clean_text(part)]
+                    if _items_chars(jitems) > _items_chars(items):
+                        items = jitems
+        except Exception as exc:
+            log.info("generic fallback failed url=%s err=%s", source_url, exc)
+
+    return _build_article(
+        items,
+        _clean_text(getattr(meta, "title", "")) or _fallback_title(raw_html),
+        _clean_text(getattr(meta, "author", "")),
+        _clean_text(getattr(meta, "sitename", "")),
+        _clean_text(getattr(meta, "description", "")),
+        final_url,
+    )
 
 def _parse_url(url: str) -> dict:
     raw_html, error, final_url = _fetch_html(url)

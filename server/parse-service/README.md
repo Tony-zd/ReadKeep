@@ -2,6 +2,13 @@
 
 轻量静态解析服务：`requests` 抓取 + `trafilatura` 提取正文，**不启动无头浏览器**，面向 512MiB 小内存机器。
 
+## 解析策略
+
+1. **站点适配器优先**：`mp.weixin.qq.com`（`#js_content` / `#activity-name` / `#js_name`，图片取 `data-src`，过滤微信 emoji 图标）、`juejin.cn`（`.markdown-body` / `.article-title` / `.author-name`）。
+2. **通用静态解析**：`trafilatura` 主提取。
+3. **通用兜底**：正文不足时依次尝试 `article/main/[role=main]` 语义容器 → JSON-LD `articleBody`。
+4. 正文统一转成有序 `<p>` + `<figure><img></figure>`；短正文/反爬页返回 `blocked`。
+
 ## API
 
 `POST /api/parse`
@@ -63,9 +70,9 @@ firewall-cmd --reload
 ## 安全约束
 
 - 仅允许 http/https 公网地址，逐跳校验重定向，阻止内网/回环/链路本地地址（SSRF）。
-- 单次响应上限 3MiB，请求超时 8s/20s，最多 5 次重定向。
+- 单次响应上限 5MiB（微信长文 HTML 约 4MiB），请求超时 8s/20s，最多 5 次重定向。
 - 简单内存限流：默认每 IP 每分钟 30 次，可用 `READKEEP_RATE_LIMIT` 调整。
-- systemd `MemoryMax=320M`，避免拖垮 512MiB 实例。
+- systemd `MemoryHigh=120M` / `MemoryMax=180M`，1 worker + 1 thread，避免拖垮 512MiB 实例。
 
 ## 已知限制
 
@@ -80,7 +87,7 @@ firewall-cmd --reload
 | 少数派 sspai.com | 成功（图文） |
 | 爱范儿 ifanr.com | 成功（图文） |
 | 极客公园 geekpark.net | 本机基线静态提取通过，服务端待复测 |
-| 微信公众号 mp.weixin.qq.com | 成功（正文） |
-| 掘金 juejin.cn | 成功（正文） |
+| 微信公众号 mp.weixin.qq.com | 适配器成功（正文 + 10 图，过滤 emoji 图标） |
+| 掘金 juejin.cn | 适配器成功（正文 6470 字符，较通用提取提升约 2.6 倍） |
 | 36氪 36kr.com | blocked（安全检测页） |
 | 知乎专栏 zhuanlan.zhihu.com | blocked（反爬） |
