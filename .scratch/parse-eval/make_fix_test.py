@@ -25,18 +25,19 @@ assert "new ActionMode()" in webview_java and "getMenu() { return menu; }" in we
 assert "com.readkeep.app.ReaderWebView" in layout, "Capacitor 布局未替换为 ReaderWebView"
 appjs = (www / "js" / "app.js").read_text(encoding="utf-8")
 gradle = (root / "android-app" / "android" / "app" / "build.gradle").read_text(encoding="utf-8")
-assert "APP_VERSION='1.0.4 (5)'" in appjs, "应用内版本号未更新"
+assert "APP_VERSION='1.0.5 (6)'" in appjs, "应用内版本号未更新"
 assert "touchstart',armSelectionSuppression" in appjs, "未在 touchstart 预置位抑制标志"
 assert "contextmenu" in appjs and "e.preventDefault()" in appjs, "未加 contextmenu 辅助拦截"
 assert "http://161.33.136.63:3000" in appjs, "应用内未切到远端解析默认地址"
 assert "turnMode:localStorage.getItem('rk_turn_mode')||'page'" in appjs, "未增加阅读方式配置"
 assert "ty-turnMode" in appjs and "set-turn" in appjs, "阅读方式配置入口缺失"
 assert "blocksOf(a)" in appjs and "rd-fig" in appjs, "阅读器未支持图文块"
-assert "data-act=\"reader-turn\"" in appjs and "class=\"rd-next\"" in appjs, "下一页按钮缺失"
+assert "function layoutPages()" in appjs and "applyPageTransform" in appjs and "rd-pg" in appjs, "满屏分栏分页未实现"
+assert "reader-type-close" in appjs and "setTypePanel" in appjs, "排版面板收放未实现"
 assert "tapzone" not in (www / "index.html").read_text(encoding="utf-8"), "隐形翻页热区未移除"
 parsejs = (www / "js" / "parse.js").read_text(encoding="utf-8")
 assert "rk_service_mode')||'remote'" in parsejs and "http://161.33.136.63:3000" in parsejs, "ParseClient 默认远端配置未更新"
-assert "versionCode 5" in gradle and 'versionName "1.0.4"' in gradle, "APK 版本号未升级"
+assert "versionCode 6" in gradle and 'versionName "1.0.5"' in gradle, "APK 版本号未升级"
 for tag in ('css/tokens.css', 'css/app.css', 'js/icons.js', 'js/db.js', 'js/parse.js', 'js/app.js'):
     html = html.replace(f'"{tag}"', f'"{base}{tag}"')
 
@@ -92,18 +93,30 @@ const out=[];const ok=(n,c)=>out.push((c?'PASS':'FAIL')+' '+n);
       ok('reader paragraph exists', false);
     }
 
-    // 新增：阅读方式配置 / 显式翻页按钮 / 图片块解析
+    // 新增：满屏分页 / 底部翻页 / 排版面板收放 / 图片块
     ok('legacy tapzone removed', !q('.tapzone'));
-    ok('explicit next page button', !!q('#rdArt .rd-next'));
+    ok('page mode class active', q('#reader').classList.contains('page-mode'));
+    ok('page columns initialized', !!APP.S._pages && !!q('#rdInner').style.getPropertyValue('--page-w'));
+    ok('footer pager exists', !!q('[data-act="rd-prev"]') && !!q('[data-act="rd-next"]'));
+    const p0=APP.S.rdPage;
+    if(APP.S._pages>1){q('[data-act="rd-next"]').click(); await sleep(300);}
+    ok('pager next works', APP.S._pages<=1 || APP.S.rdPage===p0+1);
+    if(APP.S.rdPage>0){q('[data-act="rd-prev"]').click(); await sleep(300);}
+    ok('pager prev works', APP.S.rdPage===0);
     const blk=APP.blocksOf({content_html:'<p>正文一</p><figure><img src="https://example.com/a.jpg"></figure><p>正文二</p>'});
     ok('image block parsed in order', blk.length===3 && blk[1].type==='img' && blk[2].pi===1);
     q('[data-act="reader-type"]').click(); await sleep(60);
+    ok('type panel opens', !q('#typePanel').hidden);
+    q('[data-act="reader-type"]').click(); await sleep(60);
+    ok('type panel toggles closed', q('#typePanel').hidden);
+    q('[data-act="reader-type"]').click(); await sleep(60);
     ok('turn mode control exists', !!q('[data-act="ty-turnMode"][data-v="scroll"]'));
-    q('[data-act="ty-turnMode"][data-v="scroll"]').click(); await sleep(200);
-    ok('scroll mode active', APP.S.turnMode==='scroll');
+    q('[data-act="ty-turnMode"][data-v="scroll"]').click(); await sleep(220);
+    ok('scroll mode active', APP.S.turnMode==='scroll' && q('#reader').classList.contains('scroll-mode'));
     ok('scroll renders full text', qa('#rdArt p[data-p]').length>2);
-    ok('scroll hides next button', !q('#rdArt .rd-next'));
-    q('[data-act="reader-type"]').click();
+    ok('scroll hides pager', !q('[data-act="rd-next"]'));
+    q('[data-act="reader-type-close"]').click(); await sleep(60);
+    ok('type panel closes via done', q('#typePanel').hidden);
 
     // 问题3：菜单项图标左对齐（图标 span 不带 margin-left:auto）
     q('[data-act="reader-more"]').click(); await sleep(150);
