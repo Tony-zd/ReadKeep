@@ -243,28 +243,65 @@ def _extract_article(raw_html: str, source_url: str, final_url: str) -> Optional
     if not content_raw or not isinstance(content_raw, str):
         return None
 
-    blocks: List[str] = []
+    items: List[Tuple[str, str]] = []
     imgs = 0
+    frag = None
+
+    def add_text(raw: str) -> None:
+        text = _clean_text(raw)
+        if len(text) < 2:
+            return
+        if items and items[-1][0] == "p" and items[-1][1] == text:
+            return
+        items.append(("p", text))
+
+    def add_image(el) -> None:
+        nonlocal imgs
+        src = (el.get("src") or el.get("data-src") or el.get("data-original") or "").strip()
+        if not src or src.startswith("data:"):
+            return
+        absolute = urljoin(final_url, src)
+        if not absolute.startswith(("http://", "https://")):
+            return
+        if items and items[-1][0] == "img" and items[-1][1] == absolute:
+            return
+        imgs += 1
+        items.append(("img", absolute))
+
+    def walk(node) -> None:
+        for el in node:
+            tag = el.tag.lower() if isinstance(el.tag, str) else ""
+            if tag in ("p", "h2", "h3", "h4", "h5", "li", "blockquote"):
+                add_text(el.text_content())
+                for im in el.xpath(".//img | .//graphic"):
+                    add_image(im)
+            elif tag == "figure":
+                for im in el.xpath(".//img | .//graphic"):
+                    add_image(im)
+                caption = el.xpath("./figcaption")
+                if caption:
+                    add_text(caption[0].text_content())
+            elif tag in ("img", "graphic"):
+                add_image(el)
+            else:
+                walk(el)
+
     try:
         frag = lxml_html.fragment_fromstring(content_raw, create_parent="div")
-        imgs = len(frag.xpath(".//img | .//graphic"))
-        for el in frag.xpath(".//p | .//h2 | .//h3 | .//h4 | .//li | .//blockquote"):
-            text = _clean_text(el.text_content())
-            if text and (not blocks or blocks[-1] != text):
-                blocks.append(text)
+        walk(frag)
     except Exception as exc:
         log.info("html parse failed url=%s err=%s", source_url, exc)
 
-    if not blocks:
-        plain = _clean_text(content_raw)
-        blocks = [part.strip() for part in re.split(r"\n{2,}", plain) if part.strip()]
+    if not any(kind == "p" for kind, _ in items):
+        plain = _clean_text(" ".join(frag.itertext())) if frag is not None else _clean_text(content_raw)
+        for part in re.split(r"\n{2,}", plain):
+            add_text(part)
 
-    # 去掉过短且重复的装饰性碎片
-    blocks = [b for b in blocks if len(b) >= 2]
-    if not blocks:
+    text_blocks = [value for kind, value in items if kind == "p"]
+    if not text_blocks:
         return None
 
-    body_text = "\n\n".join(blocks)
+    body_text = "\n\n".join(text_blocks)
     compact = re.sub(r"\s+", "", body_text)
     if len(compact) < MIN_TEXT_CHARS:
         return None
@@ -276,11 +313,19 @@ def _extract_article(raw_html: str, source_url: str, final_url: str) -> Optional
     title = title or domain
     author = _clean_text(getattr(meta, "author", ""))
     site = _clean_text(getattr(meta, "sitename", "")) or domain
-    abs_text = _clean_text(getattr(meta, "description", "")) or blocks[0][:80]
+    abs_text = _clean_text(getattr(meta, "description", "")) or text_blocks[0][:80]
 
-    content_html = "".join(
-        "<p>" + html_lib.escape(block, quote=False) + "</p>" for block in blocks
-    )
+    parts: List[str] = []
+    for kind, value in items:
+        if kind == "p":
+            parts.append("<p>" + html_lib.escape(value, quote=False) + "</p>")
+        else:
+            parts.append(
+                '<figure class="rd-fig"><img src="'
+                + html_lib.escape(value, quote=True)
+                + '" alt="" loading="lazy"></figure>'
+            )
+    content_html = "".join(parts)
     words = len(compact)
     mins = max(1, int(round(words / 400.0)))
     return {

@@ -25,13 +25,18 @@ assert "new ActionMode()" in webview_java and "getMenu() { return menu; }" in we
 assert "com.readkeep.app.ReaderWebView" in layout, "Capacitor 布局未替换为 ReaderWebView"
 appjs = (www / "js" / "app.js").read_text(encoding="utf-8")
 gradle = (root / "android-app" / "android" / "app" / "build.gradle").read_text(encoding="utf-8")
-assert "APP_VERSION='1.0.3 (4)'" in appjs, "应用内版本号未更新"
+assert "APP_VERSION='1.0.4 (5)'" in appjs, "应用内版本号未更新"
 assert "touchstart',armSelectionSuppression" in appjs, "未在 touchstart 预置位抑制标志"
 assert "contextmenu" in appjs and "e.preventDefault()" in appjs, "未加 contextmenu 辅助拦截"
 assert "http://161.33.136.63:3000" in appjs, "应用内未切到远端解析默认地址"
+assert "turnMode:localStorage.getItem('rk_turn_mode')||'page'" in appjs, "未增加阅读方式配置"
+assert "ty-turnMode" in appjs and "set-turn" in appjs, "阅读方式配置入口缺失"
+assert "blocksOf(a)" in appjs and "rd-fig" in appjs, "阅读器未支持图文块"
+assert "data-act=\"reader-turn\"" in appjs and "class=\"rd-next\"" in appjs, "下一页按钮缺失"
+assert "tapzone" not in (www / "index.html").read_text(encoding="utf-8"), "隐形翻页热区未移除"
 parsejs = (www / "js" / "parse.js").read_text(encoding="utf-8")
 assert "rk_service_mode')||'remote'" in parsejs and "http://161.33.136.63:3000" in parsejs, "ParseClient 默认远端配置未更新"
-assert "versionCode 4" in gradle and 'versionName "1.0.3"' in gradle, "APK 版本号未升级"
+assert "versionCode 5" in gradle and 'versionName "1.0.4"' in gradle, "APK 版本号未升级"
 for tag in ('css/tokens.css', 'css/app.css', 'js/icons.js', 'js/db.js', 'js/parse.js', 'js/app.js'):
     html = html.replace(f'"{tag}"', f'"{base}{tag}"')
 
@@ -43,6 +48,7 @@ const out=[];const ok=(n,c)=>out.push((c?'PASS':'FAIL')+' '+n);
 (async()=>{
   try{
     for(let i=0;i<40 && !(q('#view')&&q('#view').children.length);i++) await sleep(100);
+    APP.S.turnMode='page';
     // 打开阅读器
     q('#tabbar [data-tab="shelf"]').click(); await sleep(100);
     q('#view .acard').click(); await sleep(200);
@@ -85,6 +91,19 @@ const out=[];const ok=(n,c)=>out.push((c?'PASS':'FAIL')+' '+n);
     }else{
       ok('reader paragraph exists', false);
     }
+
+    // 新增：阅读方式配置 / 显式翻页按钮 / 图片块解析
+    ok('legacy tapzone removed', !q('.tapzone'));
+    ok('explicit next page button', !!q('#rdArt .rd-next'));
+    const blk=APP.blocksOf({content_html:'<p>正文一</p><figure><img src="https://example.com/a.jpg"></figure><p>正文二</p>'});
+    ok('image block parsed in order', blk.length===3 && blk[1].type==='img' && blk[2].pi===1);
+    q('[data-act="reader-type"]').click(); await sleep(60);
+    ok('turn mode control exists', !!q('[data-act="ty-turnMode"][data-v="scroll"]'));
+    q('[data-act="ty-turnMode"][data-v="scroll"]').click(); await sleep(200);
+    ok('scroll mode active', APP.S.turnMode==='scroll');
+    ok('scroll renders full text', qa('#rdArt p[data-p]').length>2);
+    ok('scroll hides next button', !q('#rdArt .rd-next'));
+    q('[data-act="reader-type"]').click();
 
     // 问题3：菜单项图标左对齐（图标 span 不带 margin-left:auto）
     q('[data-act="reader-more"]').click(); await sleep(150);

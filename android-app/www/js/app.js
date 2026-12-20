@@ -18,11 +18,12 @@ const S={
   tab:'shelf', filter:null, tag:null, q:'', scope:'all', notesTab:'highlight',
   theme:localStorage.getItem('rk_theme')||'light',
   reader:false, rdId:null, rdPage:0, fs:18, lh:1.95, ls:0, pad:26, font:'serif',
+  turnMode:localStorage.getItem('rk_turn_mode')||'page',
   sheet:null, dialog:null, parse:null, history:(()=>{try{return JSON.parse(localStorage.getItem('rk_history'))||[]}catch(e){return[]}})(),
   toastTimer:null
 };
 const $=s=>document.querySelector(s);
-const APP_VERSION='1.0.3 (4)';
+const APP_VERSION='1.0.4 (5)';
 const view=$('#view');
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const reEsc=s=>String(s).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
@@ -155,6 +156,7 @@ async function viewSettings(){
     <div class="sec-t">阅读偏好</div><div class="setgroup">
       <div class="setrow"><div class="lbl">默认字号<small>阅读器初始值</small></div><div class="stepper"><button data-act="set-fs" data-v="-1">−</button><b>${S.fs}</b><button data-act="set-fs" data-v="1">+</button></div></div>
       <div class="setrow"><div class="lbl">默认主题</div><div class="seg">${[['light','日间'],['dark','夜间'],['eink','墨屏']].map(([v,n])=>`<button data-act="set-theme" data-v="${v}" class="${S.theme===v?'on':''}">${n}</button>`).join('')}</div></div>
+      <div class="setrow"><div class="lbl">阅读方式<small>分页翻页或连续上滑</small></div><div class="seg">${[['page','分页'],['scroll','连续']].map(([v,n])=>`<button data-act="set-turn" data-v="${v}" class="${S.turnMode===v?'on':''}">${n}</button>`).join('')}</div></div>
       <div class="setrow"><div class="lbl">行距</div><div class="seg">${[[1.7,'紧'],[1.95,'标准'],[2.2,'宽']].map(([v,n])=>`<button data-act="set-lh" data-v="${v}" class="${S.lh==v?'on':''}">${n}</button>`).join('')}</div></div>
     </div>
     <div class="sec-t">数据</div><div class="setgroup">
@@ -170,50 +172,111 @@ async function viewSettings(){
 }
 
 /* ============ 阅读器 ============ */
+const PAGE_BLOCKS=2;
+function blocksOf(a){
+  if(a._blocks)return a._blocks;
+  const box=document.createElement('div');box.innerHTML=a.content_html||'';
+  const blocks=[];let pi=0;
+  const addText=raw=>{
+    const text=String(raw||'').replace(/\s+/g,' ').trim();
+    if(!text)return;
+    blocks.push({type:'p',text,pi:pi++});
+  };
+  const addImg=raw=>{
+    const src=String(raw||'').trim();
+    if(src&&!/^data:/i.test(src))blocks.push({type:'img',src});
+  };
+  const visit=node=>{
+    Array.from(node.children).forEach(el=>{
+      const tag=el.tagName;
+      if(tag==='P'||tag==='H2'||tag==='H3'||tag==='H4'||tag==='H5'||tag==='LI'||tag==='BLOCKQUOTE'){
+        addText(el.textContent);
+        el.querySelectorAll('img').forEach(im=>addImg(im.getAttribute('src')));
+      }else if(tag==='FIGURE'){
+        el.querySelectorAll('img').forEach(im=>addImg(im.getAttribute('src')));
+        const cap=el.querySelector('figcaption');if(cap)addText(cap.textContent);
+      }else if(tag==='IMG'){
+        addImg(el.getAttribute('src'));
+      }else{
+        visit(el);
+      }
+    });
+  };
+  visit(box);
+  if(!blocks.some(b=>b.type==='p'))blocks.unshift({type:'p',text:'（暂无正文，正在解析…）',pi:0});
+  a._blocks=blocks;
+  return blocks;
+}
+function parasOf(a){
+  if(a._paras)return a._paras;
+  a._paras=blocksOf(a).filter(b=>b.type==='p').map(b=>b.text);
+  if(!a._paras.length)a._paras=['（暂无正文，正在解析…）'];
+  return a._paras;
+}
+function decorateText(text,pi,anns){
+  let out=esc(text);
+  anns.filter(x=>x.type!=='summary'&&x.para_index===pi&&x.quote).forEach(x=>{
+    const q=esc(x.quote);if(out.includes(q))out=out.replace(q,`<mark class="hl ${x.color}" data-act="show-anno" data-id="${x.id}">${q}</mark>`);
+  });
+  return out;
+}
 async function openReader(id,page){
   S.reader=true;S.rdId=id;S.rdPage=page||0;
+  const art=$('#rdArt');if(art)art.scrollTop=0;
   $('#reader').hidden=false;
   await renderReader();
 }
 function closeReader(){S.reader=false;hideHlMenu();$('#reader').hidden=true;closeSheet();}
+function updateScrollProgress(){
+  const art=$('#rdArt');if(!art)return;
+  const max=art.scrollHeight-art.clientHeight;
+  const pct=max>0?Math.min(100,Math.max(0,art.scrollTop/max*100)):100;
+  $('#rdBar').style.width=pct+'%';
+  $('#rdInfo').textContent=`连续阅读 · ${Math.round(pct)}% · 上滑阅读`;
+}
 async function renderReader(){
   if(!S.reader||!S.rdId)return;
   const arts=await DB.articles(null);
   const a=arts.find(x=>String(x.id)===String(S.rdId));if(!a){closeReader();return}
   $('#rdTitle').textContent=a.title;
-  const pg=S.rdPage, [start,end]=[pg*2,pg*2+1];
-  const anns=await DB.annotationsByArticle(a.id);
-  const paras=decorateParas(parasOf(a),anns,a);
-  let html='';
-  if(pg===0)html+=`<div class="rd-title">${esc(a.title)}</div><div class="rd-meta">${esc(a.site||'')} · ${esc(a.author||'')} · ${a.mins||0} 分钟 · ${(a.words||0).toLocaleString()} 字</div>`;
-  html+=paras.slice(start,end+1).map((t,i)=>`<p class="${pg===0&&i===0?'ni':''}" data-p="${start+i}">${t}</p>`).join('');
+  const blocks=blocksOf(a),anns=await DB.annotationsByArticle(a.id);
+  const art=$('#rdArt'),prevScroll=art.scrollTop;
+  const scrollMode=S.turnMode==='scroll';
+  const titleHtml=`<div class="rd-title">${esc(a.title)}</div><div class="rd-meta">${esc(a.site||'')} · ${esc(a.author||'')} · ${a.mins||0} 分钟 · ${(a.words||0).toLocaleString()} 字</div>`;
   const sum=anns.find(x=>x.type==='summary');
-  if(pg*2>=paras.length-2){
-    html+=`<div class="rd-end">这一篇的摘要<textarea id="rdSummary" data-act="rd-summary" placeholder="写下这篇让你停下来的地方…">${esc(sum?sum.note:'')}</textarea></div>`;
+  const summaryHtml=`<div class="rd-end">这一篇的摘要<textarea id="rdSummary" data-act="rd-summary" placeholder="写下这篇让你停下来的地方…">${esc(sum?sum.note:'')}</textarea></div>`;
+  const renderBlock=(b,isFirst)=>{
+    if(b.type==='img')return `<figure class="rd-fig"><img src="${esc(b.src)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"></figure>`;
+    return `<p${isFirst&&b.pi===0?' class="ni"':''} data-p="${b.pi}">${decorateText(b.text,b.pi,anns)}</p>`;
+  };
+  let html='';
+  if(scrollMode){
+    html=titleHtml+blocks.map(b=>renderBlock(b,true)).join('')+summaryHtml;
+    $('#rdInner').innerHTML=html;
+    requestAnimationFrame(()=>{art.scrollTop=prevScroll;updateScrollProgress()});
+  }else{
+    const pages=Math.max(1,Math.ceil(blocks.length/PAGE_BLOCKS));
+    S.rdPage=Math.max(0,Math.min(S.rdPage,pages-1));
+    const pg=S.rdPage,start=pg*PAGE_BLOCKS,end=Math.min(blocks.length,start+PAGE_BLOCKS);
+    html=(pg===0?titleHtml:'')+blocks.slice(start,end).map(b=>renderBlock(b,pg===0)).join('');
+    if(pg===pages-1){
+      html+=summaryHtml;
+      if(pages>1)html+=`<button class="rd-next ghost" data-act="reader-turn">回到开头</button>`;
+    }else{
+      html+=`<button class="rd-next" data-act="reader-turn">下一页<span aria-hidden="true">›</span></button>`;
+    }
+    $('#rdInner').innerHTML=html;
+    art.scrollTop=0;
+    $('#rdBar').style.width=(((pg+1)/pages)*100)+'%';
+    $('#rdInfo').textContent=`分页阅读 · 第 ${pg+1} / ${pages} 页`;
   }
-  $('#rdInner').innerHTML=html;
-  $('#rdBar').style.width=(((pg+1)/Math.max(1,Math.ceil(paras.length/2))*100))+'%';
-  $('#rdInfo').textContent=`轻触正文下方翻页 · ${pg+1} / ${Math.ceil(paras.length/2)}`;
-  $('#drawer').innerHTML=`<h4>章节目录</h4>`+paras.map((_,i)=>`<button class="di ${i===pg?'on':''}" data-act="rd-jump" data-v="${i}">${i+1}. 第 ${i+1} 节</button>`).join('');
+  $('#drawer').innerHTML='<h4>章节目录</h4>'+blocks.map((b,i)=>{
+    if(b.type!=='p')return '';
+    const on=!scrollMode&&Math.floor(i/PAGE_BLOCKS)===S.rdPage;
+    return `<button class="di ${on?'on':''}" data-act="rd-jump" data-v="${i}" data-p="${b.pi}">${b.pi+1}. 第 ${b.pi+1} 节</button>`;
+  }).join('');
   renderTypePanel();
   applyRdStyle();
-}
-function parasOf(a){
-  /* content_html → 段落数组（生产后从解析结果取） */
-  if(a._paras)return a._paras;
-  const m=a.content_html&&a.content_html.match(/<p>([^<]+)<\/p>/g)||[];
-  a._paras=m.map(x=>x.replace(/<\/?p>/g,''));
-  if(!a._paras.length)a._paras=['（暂无正文，正在解析…）'];
-  return a._paras;
-}
-function decorateParas(paras,anns,a){
-  return paras.map((p,pi)=>{
-    let out=esc(p);
-    anns.filter(x=>x.type!=='summary'&&x.para_index===pi&&x.quote).forEach(x=>{
-      const q=esc(x.quote);if(out.includes(q))out=out.replace(q,`<mark class="hl ${x.color}" data-act="show-anno" data-id="${x.id}">${q}</mark>`);
-    });
-    return out;
-  });
 }
 function applyRdStyle(){
   const art=$('#rdArt');art.style.setProperty('--fs',S.fs+'px');
@@ -230,14 +293,23 @@ function renderTypePanel(){
     <div class="prow"><label>行距</label>${seg('ty-lh',[[1.7,'紧'],[1.95,'标准'],[2.2,'宽']])}</div>
     <div class="prow"><label>页边距</label>${seg('ty-pad',[[22,'窄'],[26,'标准'],[32,'宽']])}</div>
     <div class="prow"><label>字体</label>${seg('ty-font',[['serif','宋体'],['sans','黑体']])}</div>
-    <div class="prow"><label>主题</label>${seg('ty-theme',[['light','日间'],['dark','夜间'],['eink','墨屏']])}</div>`;
+    <div class="prow"><label>主题</label>${seg('ty-theme',[['light','日间'],['dark','夜间'],['eink','墨屏']])}</div>
+    <div class="prow"><label>阅读方式</label>${seg('ty-turnMode',[['page','分页'],['scroll','连续']])}</div>`;
 }
 async function turn(){
   const arts=await DB.articles(null);const a=arts.find(x=>String(x.id)===String(S.rdId));
-  const pages=Math.ceil(parasOf(a).length/2);
+  const pages=Math.max(1,Math.ceil(blocksOf(a).length/PAGE_BLOCKS));
   S.rdPage=(S.rdPage+1)%pages;await renderReader();
   const art=$('#rdArt');art.scrollTop=0;art.classList.remove('turn');void art.offsetWidth;art.classList.add('turn');
 }
+let rdScrollRaf=0;
+$('#rdArt')?.addEventListener('scroll',()=>{
+  if(!S.reader||S.turnMode!=='scroll'||rdScrollRaf)return;
+  rdScrollRaf=requestAnimationFrame(()=>{rdScrollRaf=0;updateScrollProgress()});
+},{passive:true});
+$('#rdArt')?.addEventListener('error',e=>{
+  if(e.target&&e.target.tagName==='IMG')e.target.closest('.rd-fig')?.classList.add('broken');
+},true);
 
 /* ============ 覆盖层 ============ */
 async function openSheet(kind,payload){S.sheet={kind,payload};await renderSheetState()}
@@ -269,7 +341,7 @@ async function sheetCapture(){
 }
 async function sheetParsing(){
   const p=S.parse;
-  const steps=[['抓取页面','获取原始 HTML'],['提取正文','规则 → Readability → 兜底'],['本地化图片','断网仍可读'],['存入书柜','生成元数据']];
+  const steps=[['抓取页面','获取原始 HTML'],['提取正文','trafilatura 静态提取'],['解析图片','保留图文顺序'],['存入书柜','生成元数据']];
   if(p.state==='fail'){
     $('#sheet').innerHTML=`<div class="grip"></div><h3>解析被拦截</h3>
       <div class="alert">${icon('alert')}<div>返回的是安全检测页，不是正文。已按反爬页识别规则判定失败。</div></div>
@@ -432,13 +504,21 @@ $el.addEventListener('click',async e=>{
       const anns=await DB.annotationsByArticle(a.id);
       const found=anns.find(x=>String(x.id)===String(id));
       if(found){closeSheet();await openReader(a.id);
-        const pg=found.para_index>=0?Math.floor(found.para_index/2):0;S.rdPage=pg;await renderReader();toast('已跳回原文');return}
+        if(S.turnMode==='scroll'){
+          const el=$('#rdArt').querySelector(`p[data-p="${found.para_index}"]`);
+          el?.scrollIntoView({block:'start'});updateScrollProgress();
+        }else{
+          const bs=blocksOf(a),bi=Math.max(0,bs.findIndex(b=>b.type==='p'&&b.pi===found.para_index));
+          S.rdPage=Math.floor(bi/PAGE_BLOCKS);await renderReader();
+        }
+        toast('已跳回原文');return}
     }
     return;
   }
   /* 设置 */
   if(act==='set-fs'){S.fs=Math.max(14,Math.min(26,S.fs+(+v)));await renderView();return}
   if(act==='set-theme'){S.theme=v;localStorage.setItem('rk_theme',v);await renderAll();return}
+  if(act==='set-turn'){S.turnMode=v==='scroll'?'scroll':'page';localStorage.setItem('rk_turn_mode',S.turnMode);await renderView();return}
   if(act==='set-lh'){S.lh=+v;await renderView();return}
   if(act==='export-all'){
     const arts=await DB.articles(null);
@@ -453,7 +533,17 @@ $el.addEventListener('click',async e=>{
   if(act==='reader-turn'){await turn();return}
   if(act==='reader-toc'){$('#drawer').hidden=false;$('#dmask').hidden=false;return}
   if(act==='dmask-close'){$('#drawer').hidden=true;$('#dmask').hidden=true;return}
-  if(act==='rd-jump'){S.rdPage=+v;await renderReader();$('#dmask').click();return}
+  if(act==='rd-jump'){
+    const bi=+v,pi=+t.dataset.p;
+    $('#drawer').hidden=true;$('#dmask').hidden=true;
+    if(S.turnMode==='scroll'){
+      const el=$('#rdArt').querySelector(`p[data-p="${pi}"]`);
+      el?.scrollIntoView({block:'start'});updateScrollProgress();
+    }else{
+      S.rdPage=Math.floor(bi/PAGE_BLOCKS);await renderReader();
+    }
+    return;
+  }
   if(act==='reader-type'){$('#typePanel').hidden=!$('#typePanel').hidden;return}
   if(act==='reader-more'){openSheet('more',S.rdId);return}
   if(act==='reader-notes'){openSheet('rdnotes2');return}
@@ -461,6 +551,12 @@ $el.addEventListener('click',async e=>{
   if(act==='ty-fs'){S.fs=Math.max(14,Math.min(26,S.fs+(+v)));renderTypePanel();applyRdStyle();return}
   if(act.startsWith('ty-')){
     const key=act.slice(3);
+    if(key==='turnMode'){
+      S.turnMode=v==='scroll'?'scroll':'page';
+      localStorage.setItem('rk_turn_mode',S.turnMode);
+      await renderReader();
+      return;
+    }
     S[key]=key==='font'||key==='theme'?v:+v;
     if(key==='theme'){S.theme=v;localStorage.setItem('rk_theme',v);applyTheme();renderTypePanel();return}
     renderTypePanel();applyRdStyle();return;
@@ -636,6 +732,9 @@ function applyHl(color,withNote){
   if(!r||!S.rdId)return;
   const quote=(S._hlQuote||r.toString()||'').trim();
   if(!quote)return;
+  const sn=r.startContainer,startEl=sn.nodeType===3?sn.parentElement:sn;
+  const pEl=startEl&&startEl.closest?startEl.closest('p[data-p]'):null;
+  const pi=pEl?+pEl.dataset.p:0;
 
   const mark=document.createElement('mark');mark.className='hl '+color;
   try{r.surroundContents(mark)}catch(err){const f=r.extractContents();mark.appendChild(f);r.insertNode(mark)}
@@ -644,7 +743,6 @@ function applyHl(color,withNote){
   hideHlMenu();
 
   (async()=>{
-    const pi=(()=>{const p=$('#rdArt').querySelector('p[data-p]');return p?+p.dataset.p:0})();
     const now=new Date().toISOString();
     S._pendingHl={article_id:S.rdId,type:withNote?'note':'highlight',color,
       quote,prefix:'',suffix:'',para_index:pi,note:'',ts:now,id:undefined};
@@ -715,6 +813,6 @@ function fatalScreen(step,err){
 window.APP={
   get S(){return S},
   get DB(){return window.DB},
-  renderAll, renderView, openReader, closeReader, showHlMenu, applyHl
+  renderAll, renderView, openReader, closeReader, showHlMenu, applyHl, blocksOf
 };
 })();

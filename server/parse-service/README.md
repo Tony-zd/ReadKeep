@@ -70,4 +70,17 @@ firewall-cmd --reload
 ## 已知限制
 
 - 反爬页（如 36氪安全检测页）返回 `blocked`，不会假成功；需要浏览器兜底时再升级规格并接 Patchright。
-- 当前只返回纯文本 `<p>` 段落，图片仅计数不内嵌到 `content_html`。
+- 知乎专栏当前返回 `blocked`（反爬）。
+- `content_html` 支持 `<p>` 文本与 `<figure class="rd-fig"><img ...></figure>` 图片块，图片为远程 URL，不保证离线可见。
+
+## 实测覆盖（2026-12-20）
+
+| 站点 | 结果 |
+|---|---|
+| 少数派 sspai.com | 成功（图文） |
+| 爱范儿 ifanr.com | 成功（图文） |
+| 极客公园 geekpark.net | 本机基线静态提取通过，服务端待复测 |
+| 微信公众号 mp.weixin.qq.com | 成功（正文） |
+| 掘金 juejin.cn | 成功（正文） |
+| 36氪 36kr.com | blocked（安全检测页） |
+| 知乎专栏 zhuanlan.zhihu.com | blocked（反爬） |
