@@ -23,7 +23,7 @@ const S={
   toastTimer:null
 };
 const $=s=>document.querySelector(s);
-const APP_VERSION='1.0.8 (9)';
+const APP_VERSION='1.0.9 (10)';
 const view=$('#view');
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const reEsc=s=>String(s).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
@@ -538,11 +538,14 @@ async function sheetRdNotes(){
 
 /* ============ 对话框 / 导出 ============ */
 function showDialog(title,msg,yes){S.dialog={title,msg,yes};renderDialog()}
+function showInfo(title,msg){S.dialog={title,msg,okOnly:true};renderDialog()}
 function renderDialog(){
   $('#dialog').hidden=!S.dialog;
   if(!S.dialog)return;
-  $('#dialog').innerHTML=`<h4>${esc(S.dialog.title)}</h4><p>${esc(S.dialog.msg)}</p><div class="btns">
-    <button class="btn" data-act="dialog-no">取消</button><button class="btn primary" data-act="dialog-yes">确认删除</button></div>`;
+  $('#dialog').innerHTML=`<h4>${esc(S.dialog.title)}</h4><p>${esc(S.dialog.msg)}</p><div class="btns">${
+    S.dialog.okOnly
+      ? `<button class="btn primary" data-act="dialog-no">知道了</button>`
+      : `<button class="btn" data-act="dialog-no">取消</button><button class="btn primary" data-act="dialog-yes">确认删除</button>`}</div>`;
 }
 function saveSummary(id,val){
   if(!val)return;
@@ -553,17 +556,53 @@ function saveSummary(id,val){
     else await DB.addAnnotation({article_id:id,type:'summary',color:'',quote:'',prefix:'',suffix:'',para_index:-1,note:val,ts:new Date().toISOString()});
   })();
 }
+/* 导出落盘：Android 走原生写入公共 Download/ReadKeep，桌面浏览器回退 a[download] */
+function sanitizeFileName(name){
+  const s=String(name||'').replace(/[\\/:*?"<>|\r\n\t]/g,'_').replace(/^\.+/,'').trim();
+  return s.slice(0,80)||'readkeep-export.txt';
+}
+function b64encodeUtf8(text){
+  const bytes=new TextEncoder().encode(text);
+  let bin='';
+  const chunk=0x8000;
+  for(let i=0;i<bytes.length;i+=chunk){
+    bin+=String.fromCharCode.apply(null,bytes.subarray(i,i+chunk));
+  }
+  return btoa(bin);
+}
+function saveExportFile(fileName,mime,text){
+  const name=sanitizeFileName(fileName);
+  const native=window.ReadKeepNative;
+  if(native&&typeof native.saveFile==='function'){
+    try{
+      const path=String(native.saveFile(name,mime,b64encodeUtf8(text))||'');
+      if(path.startsWith('ERR:')){
+        showInfo('导出失败',path.slice(4)||'无法写入文件');
+        return null;
+      }
+      showInfo('导出成功','已保存到：\n'+path+'\n可在「文件管理 → 下载」中查看');
+      return path;
+    }catch(e){
+      showInfo('导出失败',String(e&&e.message||e));
+      return null;
+    }
+  }
+  /* 桌面浏览器 / 开发环境兜底 */
+  const blob=new Blob([text],{type:mime});
+  const url=URL.createObjectURL(blob),dl=document.createElement('a');
+  dl.href=url;dl.download=name;document.body.appendChild(dl);dl.click();dl.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+  return name;
+}
 function doExport(){
   (async()=>{
     const id=S.sheet.payload,arts=await DB.articles(null);const a=arts.find(x=>String(x.id)===String(id));if(!a)return;
     const fmt=$('[data-act="fmt"].on')?$('[data-act="fmt"].on').dataset.v:'md';
     const body=fmt==='html'?'<h1>'+esc(a.title)+'</h1>'+esc(a.abs||'')+'<p>'+parasOf(a).map(esc).join('</p><p>')+'</p>':
       '# '+a.title+'\n\n> '+(a.domain||'')+'\n\n'+parasOf(a).join('\n\n');
-    const blob=new Blob([body],{type:fmt==='html'?'text/html;charset=utf-8':'text/markdown;charset=utf-8'});
-    const url=URL.createObjectURL(blob),dl=document.createElement('a');
-    dl.href=url;dl.download=(a.title||'article')+'.'+fmt;document.body.appendChild(dl);dl.click();dl.remove();
-    setTimeout(()=>URL.revokeObjectURL(url),1000);
-    closeSheet();toast('已生成 '+(fmt==='html'?'HTML':'Markdown')+' 文件');
+    const mime=fmt==='html'?'text/html;charset=utf-8':'text/markdown;charset=utf-8';
+    closeSheet();
+    saveExportFile((a.title||'article')+'.'+fmt,mime,body);
   })();
 }
 
@@ -636,10 +675,9 @@ $el.addEventListener('click',async e=>{
   if(act==='set-lh'){S.lh=+v;await renderView();return}
   if(act==='export-all'){
     const arts=await DB.articles(null);
-    const blob=new Blob([JSON.stringify(arts,null,2)],{type:'application/json'});
-    const u=URL.createObjectURL(blob),d=document.createElement('a');
-    d.href=u;d.download='readkeep-backup.json';document.body.appendChild(d);d.click();d.remove();
-    setTimeout(()=>URL.revokeObjectURL(u),1000);toast('备份已生成');return;
+    const stamp=new Date().toISOString().slice(0,16).replace(/[-:T]/g,'');
+    saveExportFile('readkeep-backup-'+stamp+'.json','application/json;charset=utf-8',JSON.stringify(arts,null,2));
+    return;
   }
   if(act==='service'){openSheet('service');return}
   /* 阅读器 */
@@ -1003,6 +1041,7 @@ function handleBack(){
 window.APP={
   get S(){return S},
   get DB(){return window.DB},
-  renderAll, renderView, openReader, closeReader, showHlMenu, applyHl, blocksOf, handleBack
+  renderAll, renderView, openReader, closeReader, showHlMenu, applyHl, blocksOf, handleBack,
+  saveExportFile, sanitizeFileName
 };
 })();

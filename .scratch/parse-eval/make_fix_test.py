@@ -27,7 +27,9 @@ assert "new ActionMode()" in webview_java and "getMenu() { return menu; }" in we
 assert "com.readkeep.app.ReaderWebView" in layout, "Capacitor 布局未替换为 ReaderWebView"
 appjs = (www / "js" / "app.js").read_text(encoding="utf-8")
 gradle = (root / "android-app" / "android" / "app" / "build.gradle").read_text(encoding="utf-8")
-assert "APP_VERSION='1.0.8 (9)'" in appjs, "应用内版本号未更新"
+assert "APP_VERSION='1.0.9 (10)'" in appjs, "应用内版本号未更新"
+assert "saveFile" in java and "MediaStore.Downloads" in java and "RELATIVE_PATH" in java, "MainActivity 未实现导出落盘"
+assert "saveExportFile" in appjs and "b64encodeUtf8" in appjs and "showInfo" in appjs, "Web 层导出落盘/提示未实现"
 assert "applyNativeSafeTop" in appjs and "getStatusBarHeightCss" in appjs, "未接入原生状态栏安全区"
 assert "injectIcons(menu)" in appjs, "标注菜单未注入图标"
 assert "showAnnoMenu" in appjs and "hl-remove" in appjs, "已有标记点击菜单/取消标记未实现"
@@ -45,7 +47,7 @@ assert "reader-type-close" in appjs and "setTypePanel" in appjs, "排版面板�
 assert "tapzone" not in (www / "index.html").read_text(encoding="utf-8"), "隐形翻页热区未移除"
 parsejs = (www / "js" / "parse.js").read_text(encoding="utf-8")
 assert "rk_service_mode')||'remote'" in parsejs and "http://161.33.136.63:3000" in parsejs, "ParseClient 默认远端配置未更新"
-assert "versionCode 9" in gradle and 'versionName "1.0.8"' in gradle, "APK 版本号未升级"
+assert "versionCode 10" in gradle and 'versionName "1.0.9"' in gradle, "APK 版本号未升级"
 assert "proxiedImgSrc" in appjs and "WECHAT_IMG_RE" in appjs, "微信图片代理重写未实现"
 parsejs = (www / "js" / "parse.js").read_text(encoding="utf-8")
 assert "imageProxy" in parsejs and "/api/image?url=" in parsejs, "ParseClient 未提供图片代理地址"
@@ -186,6 +188,28 @@ const out=[];const ok=(n,c)=>out.push((c?'PASS':'FAIL')+' '+n);
     ok('system back closes sheet', hb1===true && q('#sheet').hidden);
     const hb2=APP.handleBack(); await sleep(220);
     ok('system back closes reader', hb2===true && !APP.S.reader);
+
+    // 导出落盘：原生桥接写公共下载目录，并明确显示保存位置
+    let savedCall=null;
+    window.ReadKeepNative={saveFile:(name,mime,b64)=>{
+      const bytes=Uint8Array.from(atob(b64),c=>c.charCodeAt(0));
+      savedCall={name,mime,text:new TextDecoder().decode(bytes)};
+      return 'Download/ReadKeep/'+name;
+    }};
+    const expPath=APP.saveExportFile('我的/文章:测试.md','text/markdown;charset=utf-8','# 标题\n正文内容');
+    ok('export calls native bridge', !!savedCall && savedCall.name==='我的_文章_测试.md' && savedCall.mime.startsWith('text/markdown'));
+    ok('export content roundtrip', !!savedCall && savedCall.text==='# 标题\n正文内容');
+    ok('export returns saved path', expPath==='Download/ReadKeep/我的_文章_测试.md');
+    ok('export shows saved location', !q('#dialog').hidden && q('#dialog').textContent.includes('Download/ReadKeep/我的_文章_测试.md') && q('#dialog').textContent.includes('导出成功'));
+    q('[data-act="dialog-no"]').click(); await sleep(80);
+    ok('export notice dismissible', q('#dialog').hidden);
+    const errPath=(function(){
+      window.ReadKeepNative={saveFile:()=> 'ERR:无法写入下载文件'};
+      return APP.saveExportFile('x.json','application/json','{}');
+    })();
+    ok('export error surfaced', errPath===null && q('#dialog').textContent.includes('导出失败') && q('#dialog').textContent.includes('无法写入下载文件'));
+    q('[data-act="dialog-no"]').click(); await sleep(80);
+    delete window.ReadKeepNative;
     ok('no runtime error', (window.__ERRS__||[]).length===0);
   }catch(e){out.push('EXCEPTION '+e.message)}
   const d=document.createElement('div');d.id='SELFTEST';d.textContent=out.join(' | ');
