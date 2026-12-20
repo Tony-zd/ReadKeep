@@ -14,6 +14,7 @@ java = (root / "android-app" / "android" / "app" / "src" / "main" / "java" /
         "com" / "readkeep" / "app" / "MainActivity.java").read_text(encoding="utf-8")
 assert "addJavascriptInterface" in java and "setReaderSelectionActive" in java, "MainActivity 未暴露选区桥接"
 assert "getStatusBarHeightCss" in java and "status_bar_height" in java, "MainActivity 未暴露状态栏高度"
+assert "OnBackPressedCallback" in java and "handleSystemBack" in java and "handleBack" in java, "MainActivity 未接系统返回键"
 webview_java = (root / "android-app" / "android" / "app" / "src" / "main" / "java" /
                 "com" / "readkeep" / "app" / "ReaderWebView.java").read_text(encoding="utf-8")
 layout = (root / "android-app" / "android" / "app" / "src" / "main" / "res" /
@@ -26,9 +27,11 @@ assert "new ActionMode()" in webview_java and "getMenu() { return menu; }" in we
 assert "com.readkeep.app.ReaderWebView" in layout, "Capacitor 布局未替换为 ReaderWebView"
 appjs = (www / "js" / "app.js").read_text(encoding="utf-8")
 gradle = (root / "android-app" / "android" / "app" / "build.gradle").read_text(encoding="utf-8")
-assert "APP_VERSION='1.0.6 (7)'" in appjs, "应用内版本号未更新"
+assert "APP_VERSION='1.0.7 (8)'" in appjs, "应用内版本号未更新"
 assert "applyNativeSafeTop" in appjs and "getStatusBarHeightCss" in appjs, "未接入原生状态栏安全区"
 assert "injectIcons(menu)" in appjs, "标注菜单未注入图标"
+assert "showAnnoMenu" in appjs and "hl-remove" in appjs, "已有标记点击菜单/取消标记未实现"
+assert "function handleBack()" in appjs, "Web 层 handleBack 未实现"
 assert "note-cancel" in appjs, "批注缺少取消入口"
 assert "rect.width*0.35" in appjs and "rect.width*0.65" in appjs, "未实现左右分块点击翻页"
 assert "touchstart',armSelectionSuppression" in appjs, "未在 touchstart 预置位抑制标志"
@@ -42,7 +45,7 @@ assert "reader-type-close" in appjs and "setTypePanel" in appjs, "排版面板�
 assert "tapzone" not in (www / "index.html").read_text(encoding="utf-8"), "隐形翻页热区未移除"
 parsejs = (www / "js" / "parse.js").read_text(encoding="utf-8")
 assert "rk_service_mode')||'remote'" in parsejs and "http://161.33.136.63:3000" in parsejs, "ParseClient 默认远端配置未更新"
-assert "versionCode 7" in gradle and 'versionName "1.0.6"' in gradle, "APK 版本号未升级"
+assert "versionCode 8" in gradle and 'versionName "1.0.7"' in gradle, "APK 版本号未升级"
 for tag in ('css/tokens.css', 'css/app.css', 'js/icons.js', 'js/db.js', 'js/parse.js', 'js/app.js'):
     html = html.replace(f'"{tag}"', f'"{base}{tag}"')
 
@@ -95,6 +98,18 @@ const out=[];const ok=(n,c)=>out.push((c?'PASS':'FAIL')+' '+n);
       ok('native selection flag off', nativeFlag===false);
       const anns=await APP.DB.annotationsByArticle(APP.S.rdId);
       ok('highlight persisted', anns.some(x=>x.type==='highlight'&&x.color==='yellow'));
+      const ymark=q('#rdArt mark.hl.yellow');
+      if(ymark){
+        const mid=ymark.dataset.id;
+        ymark.click(); await sleep(140);
+        ok('existing mark opens menu', !q('#hlmenu').hidden && !!q('#hlmenu [data-act="hl-remove"]'));
+        q('#hlmenu [data-act="hl-remove"]').click(); await sleep(260);
+        ok('remove mark clears DOM', !q('#rdArt mark.hl.yellow'));
+        const afterDel=await APP.DB.annotationsByArticle(APP.S.rdId);
+        ok('remove mark persists', mid!=null && !afterDel.some(x=>String(x.id)===String(mid)));
+      }else{
+        ok('existing mark exists for menu', false);
+      }
       const p2=qa('#rdArt p[data-p]').find(x=>x!==p&&!x.querySelector('mark'));
       if(p2){
         const r2=document.createRange();r2.selectNodeContents(p2);
@@ -158,6 +173,10 @@ const out=[];const ok=(n,c)=>out.push((c?'PASS':'FAIL')+' '+n);
       const txt=entry.textContent.trim();
       ok('entry text is label', txt.includes('标记已读'));
     }
+    const hb1=APP.handleBack(); await sleep(160);
+    ok('system back closes sheet', hb1===true && q('#sheet').hidden);
+    const hb2=APP.handleBack(); await sleep(220);
+    ok('system back closes reader', hb2===true && !APP.S.reader);
     ok('no runtime error', (window.__ERRS__||[]).length===0);
   }catch(e){out.push('EXCEPTION '+e.message)}
   const d=document.createElement('div');d.id='SELFTEST';d.textContent=out.join(' | ');

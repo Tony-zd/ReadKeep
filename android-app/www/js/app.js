@@ -23,7 +23,7 @@ const S={
   toastTimer:null
 };
 const $=s=>document.querySelector(s);
-const APP_VERSION='1.0.6 (7)';
+const APP_VERSION='1.0.7 (8)';
 const view=$('#view');
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const reEsc=s=>String(s).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
@@ -576,6 +576,7 @@ const $el=document.body;
 $el.addEventListener('click',async e=>{
   let t=e.target.closest('[data-act]');
   if(!$('#typePanel').hidden&&!e.target.closest('#typePanel')&&!e.target.closest('[data-act="reader-type"]'))setTypePanel(false);
+  if(!$('#hlmenu').hidden&&!e.target.closest('#hlmenu')&&!e.target.closest('mark'))hideHlMenu();
   /* 底部导航没有 data-act，只有 data-tab */
   if(!t){const tb=e.target.closest('.tb');if(tb)t=tb}
   if(!t||t.disabled)return;
@@ -664,7 +665,26 @@ $el.addEventListener('click',async e=>{
     if(key==='theme'){S.theme=v;localStorage.setItem('rk_theme',v);applyTheme();renderTypePanel();return}
     renderTypePanel();applyRdStyle();if(S.turnMode==='page')layoutPages();else updateScrollProgress();return;
   }
-  if(act==='hl-color'){applyHl(t.dataset.c,false);return}
+  if(act==='hl-color'){
+    const color=t.dataset.c;
+    if(S._annoId){
+      const aid=S._annoId,anns=await DB.annotationsByArticle(S.rdId);
+      const found=anns.find(x=>String(x.id)===String(aid));
+      if(found){await DB.updateAnnotation({...found,color});hideHlMenu();await renderReader();toast('已更新标记颜色')}
+      return;
+    }
+    applyHl(color,false);return;
+  }
+  if(act==='hl-remove'){
+    const aid=S._annoId;
+    if(aid==null)return;
+    S._annoId=null;
+    await DB.deleteAnnotation(aid);
+    hideHlMenu();
+    await renderReader();
+    toast('已取消标记');
+    return;
+  }
   if(act==='hl-note'){applyHl('yellow',true);return}
   if(act==='hl-copy'){
     const r=activeHlRange();
@@ -685,7 +705,12 @@ $el.addEventListener('click',async e=>{
     else await DB.updateAnnotation(S._pendingHl);
     S._pendingHl=null;closeSheet();await renderReader();toast('批注已保存 · TextQuote 锚定');return;
   }
-  if(act==='show-anno')return;   /* 已由 mark 显示 */
+  if(act==='show-anno'){
+    const anns=await DB.annotationsByArticle(S.rdId);
+    const found=anns.find(x=>String(x.id)===String(id));
+    if(found&&t.tagName==='MARK')showAnnoMenu(found,t);
+    return;
+  }
   /* 覆盖层 */
   if(act==='cap-url')return;
   if(act==='cap-submit'){
@@ -755,8 +780,15 @@ function hideHlMenu(){
   $('#hlmenu').hidden=true;
   S._hlRange=null;
   S._hlQuote='';
+  S._annoId=null;
   clearTimeout(hlArmTimer);
   setNativeSelectionFlag(false);
+}
+function placeHlMenu(menu,rect){
+  const pr=$('#shell').getBoundingClientRect();
+  const mw=menu.offsetWidth||284,mh=menu.offsetHeight||52;
+  menu.style.left=Math.max(8,Math.min(pr.width-mw-8,rect.left-pr.left))+'px';
+  menu.style.top=Math.max(64,Math.min(pr.height-mh-80,rect.top-pr.top-mh-8))+'px';
 }
 
 function activeHlRange(){
@@ -767,6 +799,7 @@ function activeHlRange(){
 }
 
 function showHlMenu(){
+  if(S._annoId)return; // 已标记菜单打开时，选区折叠不要把它隐藏掉
   const menu=$('#hlmenu'),art=$('#rdArt');
   const sel=window.getSelection();
   if(!S.reader||!art||!sel||sel.isCollapsed||!sel.toString().trim()){hideHlMenu();return}
@@ -781,6 +814,7 @@ function showHlMenu(){
   /* 保存 Range：点击菜单按钮时 WebView 可能先让 selection 折叠 */
   S._hlRange=r.cloneRange();
   S._hlQuote=quote;
+  S._annoId=null;
 
   menu.innerHTML=
     `<div class="hl-swatches" role="group" aria-label="高亮颜色">
@@ -796,12 +830,27 @@ function showHlMenu(){
      </div>`;
   injectIcons(menu);
   menu.hidden=false;
-
-  /* offsetWidth 在显示后才有值，按真实尺寸夹在屏幕内 */
-  const rect=r.getBoundingClientRect(),pr=$('#shell').getBoundingClientRect();
-  const mw=menu.offsetWidth||284,mh=menu.offsetHeight||52;
-  menu.style.left=Math.max(8,Math.min(pr.width-mw-8,rect.left-pr.left))+'px';
-  menu.style.top=Math.max(64,Math.min(pr.height-mh-80,rect.top-pr.top-mh-8))+'px';
+  placeHlMenu(menu,r.getBoundingClientRect());
+}
+function showAnnoMenu(anno,anchor){
+  const menu=$('#hlmenu');
+  S._hlRange=null;S._hlQuote='';S._annoId=anno.id;
+  const color=anno.color||'yellow';
+  const label=anno.type==='note'?'取消批注':'取消标记';
+  menu.innerHTML=
+    `<div class="hl-swatches" role="group" aria-label="修改高亮">
+       <button class="hl-sw${color==='yellow'?' on':''}" data-act="hl-color" data-c="yellow" title="黄色高亮"><i style="background:var(--hl)"></i><span>黄</span></button>
+       <button class="hl-sw${color==='green'?' on':''}" data-act="hl-color" data-c="green" title="绿色高亮"><i style="background:var(--green)"></i><span>绿</span></button>
+       <button class="hl-sw${color==='blue'?' on':''}" data-act="hl-color" data-c="blue" title="蓝色高亮"><i style="background:var(--blue)"></i><span>蓝</span></button>
+       <button class="hl-sw${color==='pink'?' on':''}" data-act="hl-color" data-c="pink" title="粉色高亮"><i style="background:var(--pink)"></i><span>粉</span></button>
+     </div>
+     <span class="hl-div" aria-hidden="true"></span>
+     <div class="hl-actions">
+       <button data-act="hl-remove" title="${label}">${icon('trash')}<span>${label}</span></button>
+     </div>`;
+  injectIcons(menu);
+  menu.hidden=false;
+  placeHlMenu(menu,anchor.getBoundingClientRect());
 }
 
 /* 真机：必须在系统 ActionMode 拉起前就置位，不能等 selectionchange 防抖 */
@@ -853,7 +902,8 @@ function applyHl(color,withNote){
       quote,prefix:'',suffix:'',para_index:pi,note:'',ts:now,id:undefined};
     if(withNote){S.sheet={kind:'newnote',quote};await renderSheetState();toast('批注待保存')}
     else{
-      await DB.addAnnotation({...S._pendingHl,ts:now});
+      const newId=await DB.addAnnotation({...S._pendingHl,ts:now});
+      if(mark&&mark.isConnected&&newId!=null){mark.dataset.act='show-anno';mark.dataset.id=String(newId)}
       S._pendingHl=null;toast('已高亮 · 锚定已保存');
     }
   })();
@@ -922,10 +972,23 @@ function fatalScreen(step,err){
   }catch(e){fatalScreen('界面渲染',e);return}
   console.log('[ReadKeep] boot ok, mode='+DB.state());
 })();
+/* 系统返回键：从最上层覆盖物开始逐级回退 */
+function handleBack(){
+  if(S.dialog){S.dialog=null;renderDialog();return true}
+  if(S.sheet){closeSheet();return true}
+  if(!$('#typePanel').hidden){setTypePanel(false);return true}
+  if(!$('#hlmenu').hidden){hideHlMenu();return true}
+  if(!$('#drawer').hidden){$('#drawer').hidden=true;$('#dmask').hidden=true;return true}
+  if(S.reader){closeReader();renderView();return true}
+  if(S.tab!=='shelf'){S.tab='shelf';closeSheet();renderAll();return true}
+  if(S.filter||S.tag){S.filter=null;S.tag=null;renderView();return true}
+  return false;
+}
+
 /* 调试/测试句柄（只读用途） */
 window.APP={
   get S(){return S},
   get DB(){return window.DB},
-  renderAll, renderView, openReader, closeReader, showHlMenu, applyHl, blocksOf
+  renderAll, renderView, openReader, closeReader, showHlMenu, applyHl, blocksOf, handleBack
 };
 })();
