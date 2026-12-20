@@ -2,6 +2,9 @@ package com.readkeep.app;
 
 import android.os.Bundle;
 import android.webkit.JavascriptInterface;
+import android.webkit.WebView;
+
+import androidx.activity.OnBackPressedCallback;
 
 import com.getcapacitor.Bridge;
 import com.getcapacitor.BridgeActivity;
@@ -27,6 +30,30 @@ public class MainActivity extends BridgeActivity {
             readerWebView = (ReaderWebView) bridge.getWebView();
         }
         bridge.getWebView().addJavascriptInterface(new SelectionBridge(), "ReadKeepNative");
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                handleSystemBack();
+            }
+        });
+    }
+
+    /** 系统返回键：先让 Web 层关闭覆盖层/返回到书柜，未处理才退出应用。 */
+    private void handleSystemBack() {
+        final Bridge bridge = getBridge();
+        final WebView webView = bridge != null ? bridge.getWebView() : null;
+        if (webView == null) {
+            finish();
+            return;
+        }
+        webView.evaluateJavascript(
+            "(function(){try{return !!(window.APP&&window.APP.handleBack&&window.APP.handleBack())}catch(e){return false}})()",
+            value -> {
+                if (!"true".equals(value)) {
+                    finish();
+                }
+            }
+        );
     }
 
     /** 由 Web 层调用，作用域严格限定在阅读器正文选区。 */
