@@ -6,6 +6,13 @@ ReadKeep 是面向 Android 的本地优先稍后读应用。正文、图片、�
 
 本仓库 fork 自 [Karakeep](https://github.com/karakeep-app/karakeep)，在其代码基础上重构出独立的 Android 客户端与轻量解析服务。上游代码与相关文档仍保留在仓库中；ReadKeep 自研部分见下方许可证说明。
 
+## 下载
+
+- **Gitee Release v1.0.7**：<https://gitee.com/zhongda-st/readkeep/releases/tag/v1.0.7>
+- **APK 直链**：<https://gitee.com/zhongda-st/readkeep/releases/download/v1.0.7/readkeep-v1.0.7.apk>
+- **备用直链（GitHub Pages）**：<https://tony-zd.github.io/cardwallet-release/apk/readkeep-latest.apk>
+- **多应用下载页**：<https://tony-zd.github.io/cardwallet-release/download.html>
+
 ## 功能
 
 - **采集**：粘贴文章链接，服务端静态解析正文与图片；反爬页明确失败，不产生“假成功”的空条目。
