@@ -1,5 +1,22 @@
 # Changelog
 
+## v1.0.10 — 2026-12-22
+
+### 修复
+
+- 修复微信公众号等文章正文图片“一张都看不到”的问题：移除图片懒加载（分栏分页 + 变形布局下部分 WebView 不触发加载）；图片直连失败时改用 `fetch` 拉取转 Blob 显示；仍失败则显示「图片加载失败 · 点击重试」占位，不再静默隐藏。
+- `AndroidManifest.xml` 显式允许明文流量（`usesCleartextTraffic="true"`），避免 Android 9+ 拦截解析服务与图片代理的 HTTP 请求。
+- 解析服务 0.3.1：单张图片上限提升到 12MiB 且超限直接拒绝（不再截断产生损坏图片）；gunicorn 线程数从 1 提升到 3，多图并发加载更快。
+
+### 发布信息
+
+- 包名：`com.readkeep.app`
+- versionCode：11
+- 最低 Android 6.0（API 23）
+- 解析服务版本：0.3.1
+- APK MD5：`853abd6562a52147231221832eec1ac9`
+- 签名证书 SHA-256：`10bf2ef4cf1a978ad8660b530f570dd31d4ab6ccec56dcdd24a933bc176536b6`
+
 ## v1.0.9 — 2026-12-20
 
 ### 修复

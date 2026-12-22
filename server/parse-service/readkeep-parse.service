@@ -10,11 +10,11 @@ Group=readkeep
 WorkingDirectory=/opt/readkeep-parse
 Environment=PYTHONUNBUFFERED=1
 Environment=READKEEP_RATE_LIMIT=30
-ExecStart=/opt/readkeep-parse/.venv/bin/gunicorn --workers 1 --threads 1 --max-requests 30 --max-requests-jitter 5 --bind 0.0.0.0:3000 --timeout 45 --access-logfile - --error-logfile - app:app
+ExecStart=/opt/readkeep-parse/.venv/bin/gunicorn --workers 1 --threads 3 --max-requests 30 --max-requests-jitter 5 --bind 0.0.0.0:3000 --timeout 45 --access-logfile - --error-logfile - app:app
 Restart=on-failure
 RestartSec=3
-MemoryHigh=120M
-MemoryMax=180M
+MemoryHigh=160M
+MemoryMax=220M
 
 [Install]
 WantedBy=multi-user.target

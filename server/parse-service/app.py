@@ -39,7 +39,7 @@ logging.basicConfig(
 )
 log = logging.getLogger("readkeep.parse")
 
-APP_VERSION = "0.3.0"
+APP_VERSION = "0.3.1"
 MAX_BODY_BYTES = 8 * 1024
 MAX_HTML_BYTES = 5 * 1024 * 1024
 FETCH_TIMEOUT = (8, 20)
@@ -54,7 +54,7 @@ IMAGE_CACHE_DIR = os.environ.get(
 IMAGE_CACHE_MAX_BYTES = int(
     os.environ.get("READKEEP_IMAGE_CACHE_MAX", str(300 * 1024 * 1024))
 )
-MAX_IMAGE_BYTES = 8 * 1024 * 1024
+MAX_IMAGE_BYTES = 12 * 1024 * 1024
 IMAGE_TIMEOUT = (8, 20)
 MAX_IMAGE_REDIRECTS = 3
 IMAGE_RATE_LIMIT_PER_MINUTE = int(os.environ.get("READKEEP_IMAGE_RATE_LIMIT", "300"))
@@ -312,16 +312,17 @@ def _fetch_image(url: str) -> Tuple[Optional[bytes], str, str]:
 
                 chunks: List[bytes] = []
                 size = 0
+                too_large = False
                 for chunk in resp.iter_content(chunk_size=65536):
                     if not chunk:
                         continue
-                    remaining = MAX_IMAGE_BYTES - size
-                    if remaining <= 0:
+                    if size + len(chunk) > MAX_IMAGE_BYTES:
+                        too_large = True
                         break
-                    chunks.append(chunk[:remaining])
-                    size += min(len(chunk), remaining)
-                    if size >= MAX_IMAGE_BYTES:
-                        break
+                    chunks.append(chunk)
+                    size += len(chunk)
+                if too_large:
+                    return None, "", "too_large"
                 data = b"".join(chunks)
                 if not data:
                     return None, "", "network"
@@ -799,7 +800,11 @@ def image_endpoint():
     else:
         data, ctype, error = _fetch_image(url)
         if not data:
-            return Response("", status=404 if error == "blocked" else 502)
+            if error == "blocked":
+                return Response("", status=404)
+            if error == "too_large":
+                return Response("", status=413)
+            return Response("", status=502)
         _cache_put_image(url, data, ctype)
 
     resp = Response(data, mimetype=ctype)
