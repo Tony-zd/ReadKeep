@@ -23,7 +23,7 @@ const S={
   toastTimer:null
 };
 const $=s=>document.querySelector(s);
-const APP_VERSION='1.0.9 (10)';
+const APP_VERSION='1.0.10 (11)';
 const view=$('#view');
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const reEsc=s=>String(s).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
@@ -308,7 +308,7 @@ async function openReader(id,page){
   $('#reader').hidden=false;
   await renderReader();
 }
-function closeReader(){S.reader=false;setTypePanel(false);hideHlMenu();$('#reader').hidden=true;closeSheet();}
+function closeReader(){S.reader=false;setTypePanel(false);hideHlMenu();$('#reader').hidden=true;closeSheet();revokeReaderBlobs();}
 function updateScrollProgress(){
   const art=$('#rdArt');if(!art)return;
   const max=art.scrollHeight-art.clientHeight;
@@ -330,11 +330,12 @@ async function renderReader(){
   const sum=anns.find(x=>x.type==='summary');
   const summaryHtml=`<div class="rd-end">这一篇的摘要<textarea id="rdSummary" data-act="rd-summary" placeholder="写下这篇让你停下来的地方…">${esc(sum?sum.note:'')}</textarea></div>`;
   const renderBlock=isFirst=>b=>{
-    if(b.type==='img')return `<figure class="rd-fig"><img src="${esc(b.src)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"></figure>`;
+    if(b.type==='img')return `<figure class="rd-fig"><img src="${esc(b.src)}" alt="" decoding="async" referrerpolicy="no-referrer"></figure>`;
     return `<p${isFirst&&b.pi===0?' class="ni"':''} data-p="${b.pi}">${decorateText(b.text,b.pi,anns)}</p>`;
   };
   const html=titleHtml+blocks.map(renderBlock(true)).join('')+summaryHtml+'<span id="rdEndMark" aria-hidden="true" style="display:inline-block;width:1px;height:1px;visibility:hidden"></span>';
   $('#rdInner').innerHTML=html;
+  wireReaderImages();
   $('#drawer').innerHTML='<h4>章节目录</h4>'+blocks.map(b=>{
     if(b.type!=='p')return '';
     return `<button class="di" data-act="rd-jump" data-p="${b.pi}">${b.pi+1}. 第 ${b.pi+1} 节</button>`;
@@ -354,6 +355,55 @@ function applyRdStyle(){
   const art=$('#rdArt');art.style.setProperty('--fs',S.fs+'px');
   art.style.setProperty('--lh',S.lh);art.style.setProperty('--ls',S.ls+'px');
   $('#rdInner').style.setProperty('--col',S.pad<=22?'340px':S.pad<=26?'310px':'270px');
+}
+/* 图片加载：<img> 直连失败时用 fetch 取回 Blob 再显示（真机 WebView 偶发拦截 http 图片时的兜底），
+   仍失败则显示可点击重试的占位，不静默隐藏。 */
+function revokeReaderBlobs(){
+  document.querySelectorAll('#rdArt img[data-blob]').forEach(img=>{
+    try{URL.revokeObjectURL(img.dataset.blob)}catch(e){}
+    delete img.dataset.blob;
+  });
+}
+function loadFigureImage(fig,useFetchFallback){
+  const img=fig&&fig.querySelector('img');if(!img)return;
+  const src=img.dataset.src||img.getAttribute('src');if(!src)return;
+  img.dataset.src=src;
+  fig.classList.remove('broken');
+  if(!useFetchFallback){img.src=src;return}
+  (async()=>{
+    try{
+      const res=await fetch(src,{mode:'cors'});
+      if(!res.ok)throw new Error('HTTP '+res.status);
+      const blob=await res.blob();
+      const old=img.dataset.blob;
+      const url=URL.createObjectURL(blob);
+      img.dataset.blob=url;
+      if(old){try{URL.revokeObjectURL(old)}catch(e){}}
+      img.src=url;
+      fig.classList.remove('broken');
+    }catch(e){
+      fig.classList.add('broken');
+    }
+  })();
+}
+function wireReaderImages(){
+  const art=$('#rdArt');if(!art)return;
+  art.querySelectorAll('figure.rd-fig').forEach(fig=>{
+    const img=fig.querySelector('img');if(!img||img.dataset.wired==='1')return;
+    img.dataset.wired='1';
+    img.dataset.src=img.getAttribute('src')||'';
+    img.addEventListener('error',()=>{
+      if(img.dataset.fetchTried==='1'){fig.classList.add('broken');return}
+      img.dataset.fetchTried='1';
+      loadFigureImage(fig,true);
+    });
+  });
+}
+function retryFigure(fig){
+  const img=fig&&fig.querySelector('img');if(!img)return;
+  img.dataset.fetchTried='0';
+  img.dataset.wired='1';
+  loadFigureImage(fig,false);
 }
 function renderTypePanel(){
   const seg=(act,opts)=>`<div class="seg">${opts.map(([v,n])=>{
@@ -388,10 +438,7 @@ $('#rdArt')?.addEventListener('scroll',()=>{
   rdScrollRaf=requestAnimationFrame(()=>{rdScrollRaf=0;updateScrollProgress()});
 },{passive:true});
 $('#rdArt')?.addEventListener('error',e=>{
-  if(e.target&&e.target.tagName==='IMG'){
-    e.target.closest('.rd-fig')?.classList.add('broken');
-    if(S.reader&&S.turnMode==='page')scheduleLayoutPages();
-  }
+  if(e.target&&e.target.tagName==='IMG'&&S.reader&&S.turnMode==='page')scheduleLayoutPages();
 },true);
 let rdLayoutRaf=0;
 function scheduleLayoutPages(){
@@ -982,6 +1029,8 @@ $('#scrim').addEventListener('click',()=>{
 
 /* 阅读器正文点击 / 键盘 */
 $('#rdArt')?.addEventListener('click',e=>{
+  const brokenFig=e.target.closest('.rd-fig.broken');
+  if(brokenFig){retryFigure(brokenFig);return}
   if(e.target.closest('[data-act]')||e.target.closest('mark'))return;
   if(!$('#typePanel').hidden)return;
   if(Date.now()<rdSuppressClickUntil)return;
@@ -1042,6 +1091,6 @@ window.APP={
   get S(){return S},
   get DB(){return window.DB},
   renderAll, renderView, openReader, closeReader, showHlMenu, applyHl, blocksOf, handleBack,
-  saveExportFile, sanitizeFileName
+  saveExportFile, sanitizeFileName, wireReaderImages, retryFigure
 };
 })();

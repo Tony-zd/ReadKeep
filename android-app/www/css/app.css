@@ -163,7 +163,10 @@ mark.q{background:rgba(138,106,62,.3);color:inherit;border-radius:2px;padding:0 
 .rd-fig{margin:1.4em 0;text-align:center}
 .rd-fig img{display:block;width:100%;max-width:100%;height:auto;border-radius:10px;
   border:1px solid var(--line);background:var(--sunk)}
-.rd-fig.broken{display:none}
+.rd-fig.broken img{display:none}
+.rd-fig.broken::after{content:'图片加载失败 · 点击重试';display:flex;align-items:center;justify-content:center;
+  min-height:96px;margin:0 auto;border:1px dashed var(--line);border-radius:10px;
+  color:var(--ink2);font-size:12px;font-family:var(--sans);background:var(--sunk)}
 .reader.page-mode .rd-art{overflow:hidden;padding:0;-webkit-overflow-scrolling:auto}
 .reader.page-mode .rd-inner{height:100%;max-width:none;margin:0;box-sizing:border-box;
   padding:16px var(--side-pad,26px) 20px;

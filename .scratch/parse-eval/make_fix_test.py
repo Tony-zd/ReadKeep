@@ -27,7 +27,13 @@ assert "new ActionMode()" in webview_java and "getMenu() { return menu; }" in we
 assert "com.readkeep.app.ReaderWebView" in layout, "Capacitor 布局未替换为 ReaderWebView"
 appjs = (www / "js" / "app.js").read_text(encoding="utf-8")
 gradle = (root / "android-app" / "android" / "app" / "build.gradle").read_text(encoding="utf-8")
-assert "APP_VERSION='1.0.9 (10)'" in appjs, "应用内版本号未更新"
+assert "APP_VERSION='1.0.10 (11)'" in appjs, "应用内版本号未更新"
+assert "wireReaderImages" in appjs and "loadFigureImage" in appjs and "retryFigure" in appjs, "图片加载兜底/占位重试未实现"
+assert "fetch(src,{mode:'cors'})" in appjs, "图片 fetch 兜底未实现"
+assert 'loading="lazy"' not in appjs, "图片懒加载已移除，避免真机 WebView 不触发"
+manifest=(root/"android-app"/"android"/"app"/"src"/"main"/"AndroidManifest.xml").read_text(encoding="utf-8")
+assert 'usesCleartextTraffic="true"' in manifest, "Manifest 未允许明文流量"
+assert ".rd-fig.broken::after" in (www/"css"/"app.css").read_text(encoding="utf-8"), "图片失败占位样式未实现"
 assert "saveFile" in java and "MediaStore.Downloads" in java and "RELATIVE_PATH" in java, "MainActivity 未实现导出落盘"
 assert "saveExportFile" in appjs and "b64encodeUtf8" in appjs and "showInfo" in appjs, "Web 层导出落盘/提示未实现"
 assert "applyNativeSafeTop" in appjs and "getStatusBarHeightCss" in appjs, "未接入原生状态栏安全区"
@@ -47,12 +53,13 @@ assert "reader-type-close" in appjs and "setTypePanel" in appjs, "排版面板�
 assert "tapzone" not in (www / "index.html").read_text(encoding="utf-8"), "隐形翻页热区未移除"
 parsejs = (www / "js" / "parse.js").read_text(encoding="utf-8")
 assert "rk_service_mode')||'remote'" in parsejs and "http://161.33.136.63:3000" in parsejs, "ParseClient 默认远端配置未更新"
-assert "versionCode 10" in gradle and 'versionName "1.0.9"' in gradle, "APK 版本号未升级"
+assert "versionCode 11" in gradle and 'versionName "1.0.10"' in gradle, "APK 版本号未升级"
 assert "proxiedImgSrc" in appjs and "WECHAT_IMG_RE" in appjs, "微信图片代理重写未实现"
 parsejs = (www / "js" / "parse.js").read_text(encoding="utf-8")
 assert "imageProxy" in parsejs and "/api/image?url=" in parsejs, "ParseClient 未提供图片代理地址"
 serverpy = (root / "server" / "parse-service" / "app.py").read_text(encoding="utf-8")
 assert '"/api/image"' in serverpy and "mp.weixin.qq.com" in serverpy and "_proxy_image_url" in serverpy, "服务端图片代理未实现"
+assert "too_large" in serverpy and "MAX_IMAGE_BYTES = 12 * 1024 * 1024" in serverpy, "服务端超限图片未拒绝（禁止截断）"
 for tag in ('css/tokens.css', 'css/app.css', 'js/icons.js', 'js/db.js', 'js/parse.js', 'js/app.js'):
     html = html.replace(f'"{tag}"', f'"{base}{tag}"')
 
@@ -210,6 +217,27 @@ const out=[];const ok=(n,c)=>out.push((c?'PASS':'FAIL')+' '+n);
     ok('export error surfaced', errPath===null && q('#dialog').textContent.includes('导出失败') && q('#dialog').textContent.includes('无法写入下载文件'));
     q('[data-act="dialog-no"]').click(); await sleep(80);
     delete window.ReadKeepNative;
+
+    // 图片加载：直连失败转 fetch 兜底，仍失败显示可点击重试的占位
+    const badId=await APP.DB.addArticle({url:'https://example.com/bad',title:'坏图测试',status:'inbox',
+      words:2,mins:1,created_at:new Date().toISOString(),
+      content_html:'<p>段一</p><figure class="rd-fig"><img src="http://127.0.0.1:9/blocked.png"></figure>'});
+    await APP.openReader(badId);
+    for(let i=0;i<50 && !q('#rdArt .rd-fig.broken');i++) await sleep(100);
+    ok('broken image shows placeholder', !!q('#rdArt .rd-fig.broken'));
+    const afterContent=getComputedStyle(q('#rdArt .rd-fig.broken'),'::after').content||'';
+    ok('placeholder has retry label', afterContent.includes('点击重试'));
+    const pngBytes=Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='),c=>c.charCodeAt(0));
+    const origFetch=window.fetch;
+    window.fetch=async()=>({ok:true,blob:async()=>new Blob([pngBytes],{type:'image/png'})});
+    q('#rdArt .rd-fig.broken').click();
+    for(let i=0;i<50;i++){await sleep(100);if(!q('#rdArt .rd-fig.broken'))break}
+    window.fetch=origFetch;
+    const fixedImg=q('#rdArt .rd-fig img');
+    ok('retry uses fetch fallback', !!fixedImg && (fixedImg.getAttribute('src')||'').startsWith('blob:'));
+    ok('placeholder cleared after retry', !q('#rdArt .rd-fig.broken'));
+    APP.closeReader(); await sleep(120);
+    ok('reader blob urls revoked', !q('#rdArt img[data-blob]'));
     ok('no runtime error', (window.__ERRS__||[]).length===0);
   }catch(e){out.push('EXCEPTION '+e.message)}
   const d=document.createElement('div');d.id='SELFTEST';d.textContent=out.join(' | ');
