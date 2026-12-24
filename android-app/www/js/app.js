@@ -23,7 +23,7 @@ const S={
   toastTimer:null
 };
 const $=s=>document.querySelector(s);
-const APP_VERSION='1.0.10 (11)';
+const APP_VERSION='1.0.11 (12)';
 const view=$('#view');
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const reEsc=s=>String(s).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
@@ -358,33 +358,61 @@ function applyRdStyle(){
 }
 /* 图片加载：<img> 直连失败时用 fetch 取回 Blob 再显示（真机 WebView 偶发拦截 http 图片时的兜底），
    仍失败则显示可点击重试的占位，不静默隐藏。 */
+const RD_IMG_CONCURRENCY=3,RD_IMG_TIMEOUT=30000;
+let rdFetchQueue=[],rdFetchActive=0;
 function revokeReaderBlobs(){
+  rdFetchQueue=[];
   document.querySelectorAll('#rdArt img[data-blob]').forEach(img=>{
     try{URL.revokeObjectURL(img.dataset.blob)}catch(e){}
     delete img.dataset.blob;
   });
 }
-function loadFigureImage(fig,useFetchFallback){
-  const img=fig&&fig.querySelector('img');if(!img)return;
-  const src=img.dataset.src||img.getAttribute('src');if(!src)return;
-  img.dataset.src=src;
-  fig.classList.remove('broken');
-  if(!useFetchFallback){img.src=src;return}
-  (async()=>{
-    try{
-      const res=await fetch(src,{mode:'cors'});
-      if(!res.ok)throw new Error('HTTP '+res.status);
-      const blob=await res.blob();
-      const old=img.dataset.blob;
-      const url=URL.createObjectURL(blob);
-      img.dataset.blob=url;
-      if(old){try{URL.revokeObjectURL(old)}catch(e){}}
-      img.src=url;
-      fig.classList.remove('broken');
-    }catch(e){
-      fig.classList.add('broken');
+function queueFigureFetch(fig){
+  if(!fig||fig.dataset.fetching==='1')return;
+  fig.dataset.fetching='1';
+  rdFetchQueue.push(fig);
+  pumpFigureFetch();
+}
+function pumpFigureFetch(){
+  while(rdFetchActive<RD_IMG_CONCURRENCY && rdFetchQueue.length){
+    const fig=rdFetchQueue.shift();
+    if(!fig||!fig.isConnected){if(fig)delete fig.dataset.fetching;continue}
+    rdFetchActive++;
+    fetchFigureWithRetry(fig).finally(()=>{rdFetchActive--;pumpFigureFetch()});
+  }
+}
+async function fetchFigureWithRetry(fig){
+  const img=fig&&fig.querySelector('img');
+  try{
+    if(!img)return;
+    const src=img.dataset.src||img.getAttribute('src');
+    if(!src){fig.classList.add('broken');return}
+    img.dataset.src=src;
+    fig.classList.remove('broken');
+    for(let attempt=0;attempt<3;attempt++){
+      const ctrl=new AbortController();
+      const timer=setTimeout(()=>ctrl.abort(),RD_IMG_TIMEOUT);
+      try{
+        const res=await fetch(src,{mode:'cors',signal:ctrl.signal});
+        if(!res.ok)throw new Error('HTTP '+res.status);
+        const blob=await res.blob();
+        const url=URL.createObjectURL(blob);
+        const old=img.dataset.blob;
+        img.dataset.blob=url;
+        if(old){try{URL.revokeObjectURL(old)}catch(e){}}
+        img.src=url;
+        fig.classList.remove('broken');
+        clearTimeout(timer);
+        return;
+      }catch(e){
+        clearTimeout(timer);
+        if(attempt<2)await new Promise(r=>setTimeout(r,800*(attempt+1)));
+      }
     }
-  })();
+    if(fig.isConnected)fig.classList.add('broken');
+  }finally{
+    if(fig)delete fig.dataset.fetching;
+  }
 }
 function wireReaderImages(){
   const art=$('#rdArt');if(!art)return;
@@ -395,15 +423,19 @@ function wireReaderImages(){
     img.addEventListener('error',()=>{
       if(img.dataset.fetchTried==='1'){fig.classList.add('broken');return}
       img.dataset.fetchTried='1';
-      loadFigureImage(fig,true);
+      queueFigureFetch(fig);
     });
+    /* 绑定监听前就已加载失败的图片直接进入 fetch 兜底 */
+    if(img.complete&&img.naturalWidth===0&&img.dataset.src){
+      img.dataset.fetchTried='1';
+      queueFigureFetch(fig);
+    }
   });
 }
 function retryFigure(fig){
   const img=fig&&fig.querySelector('img');if(!img)return;
-  img.dataset.fetchTried='0';
-  img.dataset.wired='1';
-  loadFigureImage(fig,false);
+  img.dataset.fetchTried='1';
+  queueFigureFetch(fig);
 }
 function renderTypePanel(){
   const seg=(act,opts)=>`<div class="seg">${opts.map(([v,n])=>{
