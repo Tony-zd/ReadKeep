@@ -1,5 +1,21 @@
 # Changelog
 
+## v1.0.11 — 2026-12-24
+
+### 修复
+
+- 图片加载改为并发队列（最多 3 路）+ 30 秒超时 + 失败自动重试 2 次；仍失败显示可点击重试占位，避免弱网/大图下部分图片永久失败。
+- 修复服务端 gunicorn 在慢速传输大图时触发 `WORKER TIMEOUT` 被 SIGKILL 重启、导致部分图片中断的问题：改为 `gthread` 4 线程、`--timeout 300`、`--worker-connections 100`、`--max-requests 200`。
+- 实测 9.2MB 大图以 100KB/s 慢速下载约 92 秒期间，并发 `/health` 与小图请求仍在毫秒级返回，worker 未被重启。
+
+### 发布信息
+
+- 包名：`com.readkeep.app`
+- versionCode：12
+- 最低 Android 6.0（API 23）
+- APK MD5：`f797701a4f5ee1c34340b3a0d56c8602`
+- 签名证书 SHA-256：`10bf2ef4cf1a978ad8660b530f570dd31d4ab6ccec56dcdd24a933bc176536b6`
+
 ## v1.0.10 — 2026-12-22
 
 ### 修复
