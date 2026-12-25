@@ -17,6 +17,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import html as html_lib
+import io
 import ipaddress
 import json
 import logging
@@ -32,8 +33,15 @@ from urllib.parse import quote, urljoin, urlparse
 
 import requests
 import trafilatura
-from flask import Flask, Response, jsonify, request
+from flask import Flask, Response, jsonify, request, send_file
 from lxml import html as lxml_html
+
+try:  # Pillow 缺失时自动退回原图直出，不影响可用性
+    from PIL import Image as PILImage
+    from PIL import ImageSequence as PILImageSequence
+except ImportError:  # pragma: no cover
+    PILImage = None
+    PILImageSequence = None
 
 logging.basicConfig(
     level=os.environ.get("READKEEP_LOG_LEVEL", "INFO"),
@@ -41,7 +49,7 @@ logging.basicConfig(
 )
 log = logging.getLogger("readkeep.parse")
 
-APP_VERSION = "0.4.2"
+APP_VERSION = "0.5.0"
 MAX_BODY_BYTES = 8 * 1024
 MAX_HTML_BYTES = 5 * 1024 * 1024
 FETCH_TIMEOUT = (8, 20)
@@ -76,6 +84,18 @@ MAX_IMAGE_BYTES = 12 * 1024 * 1024
 IMAGE_TIMEOUT = (8, 20)
 MAX_IMAGE_REDIRECTS = 3
 IMAGE_RATE_LIMIT_PER_MINUTE = int(os.environ.get("READKEEP_IMAGE_RATE_LIMIT", "300"))
+# 图片压缩转码：跨境链路带宽有限，原图（动图常达数 MB）必须压缩后再下发。
+# 改版本号会让旧缓存键失效，便于调整压缩参数后全量重转。
+IMAGE_TRANSCODE_VERSION = "v2"
+IMAGE_MAX_WIDTH = 720          # 静态图最大宽度
+IMAGE_WEBP_QUALITY = 78        # 静态图 WebP 质量
+GIF_MAX_WIDTH = 400            # 动图最大宽度
+GIF_WEBP_QUALITY = 55          # 动图 WebP 质量
+GIF_MAX_FRAMES = 240           # 动图最大帧数，超出按比例抽帧
+IMAGE_TRANSCODE_MIN_BYTES = 32 * 1024   # 小于该值不转码
+IMAGE_TRANSCODE_MAX_PIXELS = 60_000_000 # 超大像素图不转码，防内存峰值
+# 动图转码内存峰值约 100MiB，串行执行避免 512MiB 实例 OOM
+_transcode_sem = threading.Semaphore(1)
 PUBLIC_BASE = (
     os.environ.get("READKEEP_PUBLIC_BASE") or "https://161.33.136.63.sslip.io"
 ).rstrip("/")
@@ -385,24 +405,105 @@ _image_cache_lock = threading.Lock()
 _last_prune_ts = 0.0
 
 
+def _image_cache_digest(url: str) -> str:
+    # 缓存键包含转码版本：升级压缩策略后旧缓存自然失效，无需手工清理
+    key = IMAGE_TRANSCODE_VERSION + "|" + url
+    return hashlib.sha256(key.encode("utf-8")).hexdigest()
+
+
 def _image_cache_file(url: str, ext: str) -> str:
-    digest = hashlib.sha256(url.encode("utf-8")).hexdigest()
+    digest = _image_cache_digest(url)
     return os.path.join(IMAGE_CACHE_DIR, digest[:2], digest + "." + ext)
 
 
-def _cache_get_image(url: str) -> Optional[Tuple[bytes, str]]:
-    digest = hashlib.sha256(url.encode("utf-8")).hexdigest()
+def _transcode_static(im, data: bytes, ctype: str) -> Tuple[bytes, str]:
+    """静态图：限制最大宽度并转 WebP。"""
+    w, h = im.size
+    nw = min(w, IMAGE_MAX_WIDTH)
+    nh = max(1, int(round(h * nw / w)))
+    has_alpha = ctype == "image/png" and (
+        im.mode in ("RGBA", "LA") or "transparency" in im.info
+    )
+    conv = im.convert("RGBA" if has_alpha else "RGB")
+    if (nw, nh) != (w, h):
+        conv = conv.resize((nw, nh), PILImage.LANCZOS)
+    buf = io.BytesIO()
+    conv.save(buf, "WEBP", quality=IMAGE_WEBP_QUALITY, method=4)
+    out = buf.getvalue()
+    # 压缩无收益且原图不大时保留原图
+    if len(out) >= len(data) and len(data) <= 512 * 1024:
+        return data, ctype
+    return out, "image/webp"
+
+
+def _transcode_animated(im, data: bytes, ctype: str) -> Tuple[bytes, str]:
+    """动图（GIF）：缩宽 + 抽帧 + 转动画 WebP，体积通常可降一个数量级。"""
+    w, h = im.size
+    nw = min(w, GIF_MAX_WIDTH)
+    nh = max(1, int(round(h * nw / w)))
+    frames: List[bytes] = []
+    durations: List[int] = []
+    for frame in PILImageSequence.Iterator(im):
+        durations.append(int(frame.info.get("duration", 100) or 100))
+        frames.append(frame.convert("RGB").resize((nw, nh), PILImage.LANCZOS))
+    if not frames:
+        return data, ctype
+    if len(frames) > GIF_MAX_FRAMES:
+        step = max(1, len(frames) // GIF_MAX_FRAMES)
+        frames = frames[::step]
+        durations = durations[::step]
+    buf = io.BytesIO()
+    frames[0].save(
+        buf,
+        "WEBP",
+        save_all=True,
+        append_images=frames[1:],
+        duration=durations,
+        loop=0,
+        quality=GIF_WEBP_QUALITY,
+        method=4,
+    )
+    out = buf.getvalue()
+    if len(out) >= len(data):
+        return data, ctype
+    return out, "image/webp"
+
+
+def _optimize_image(data: bytes, ctype: str) -> Tuple[bytes, str]:
+    """图片压缩转码入口；任何异常都回退原图，保证图片可用性优先。"""
+    if PILImage is None or len(data) < IMAGE_TRANSCODE_MIN_BYTES:
+        return data, ctype
+    if ctype not in IMAGE_TYPES:
+        return data, ctype
+    try:
+        with PILImage.open(io.BytesIO(data)) as im:
+            w, h = im.size
+            if w <= 0 or h <= 0 or w * h > IMAGE_TRANSCODE_MAX_PIXELS:
+                return data, ctype
+            frames = getattr(im, "n_frames", 1) or 1
+            if frames > 1:
+                if ctype != "image/gif":
+                    return data, ctype
+                with _transcode_sem:
+                    return _transcode_animated(im, data, ctype)
+            return _transcode_static(im, data, ctype)
+    except Exception as exc:  # noqa: BLE001 转码失败不影响原图下发
+        log.info("image transcode failed ctype=%s err=%s", ctype, exc)
+        return data, ctype
+
+
+def _cache_get_image(url: str) -> Optional[Tuple[str, str]]:
+    """返回 (缓存文件路径, content_type)，不把整张图读入内存。"""
+    digest = _image_cache_digest(url)
     sub = os.path.join(IMAGE_CACHE_DIR, digest[:2])
     for ctype, ext in IMAGE_TYPES.items():
         path = os.path.join(sub, digest + "." + ext)
         if not os.path.isfile(path):
             continue
         try:
-            with open(path, "rb") as fh:
-                data = fh.read()
-            if data:
+            if os.path.getsize(path) > 0:
                 os.utime(path, None)
-                return data, ctype
+                return path, ctype
         except OSError:
             return None
     return None
@@ -442,10 +543,11 @@ def _prune_image_cache() -> None:
             pass
 
 
-def _cache_put_image(url: str, data: bytes, ctype: str) -> None:
+def _cache_put_image(url: str, data: bytes, ctype: str) -> Optional[str]:
+    """写入缓存并返回文件路径；失败返回 None（调用方回退内存响应）。"""
     ext = IMAGE_TYPES.get(ctype)
     if not ext:
-        return
+        return None
     with _image_cache_lock:
         try:
             path = _image_cache_file(url, ext)
@@ -455,8 +557,10 @@ def _cache_put_image(url: str, data: bytes, ctype: str) -> None:
                 fh.write(data)
             os.replace(tmp, path)
             _prune_image_cache()
+            return path
         except OSError as exc:
             log.info("image cache write failed url=%s err=%s", url, exc)
+            return None
 
 
 def _looks_blocked(raw_html: str) -> bool:
@@ -1137,7 +1241,7 @@ def image_endpoint():
 
     cached = _cache_get_image(url)
     if cached:
-        data, ctype = cached
+        path, ctype = cached
     else:
         data, ctype, error = _fetch_image(url)
         if not data:
@@ -1146,9 +1250,15 @@ def image_endpoint():
             if error == "too_large":
                 return Response("", status=413)
             return Response("", status=502)
-        _cache_put_image(url, data, ctype)
+        data, ctype = _optimize_image(data, ctype)
+        path = _cache_put_image(url, data, ctype)
+        if not path:
+            resp = Response(data, mimetype=ctype)
+            resp.headers["Cache-Control"] = "public, max-age=604800, immutable"
+            return resp
 
-    resp = Response(data, mimetype=ctype)
+    # send_file 流式发送并支持 Range/ETag，不再把整图读入内存、也不长时间阻塞线程内存
+    resp = send_file(path, mimetype=ctype, conditional=True, max_age=604800)
     resp.headers["Cache-Control"] = "public, max-age=604800, immutable"
     return resp
 

@@ -252,5 +252,83 @@ class InboxApiTest(unittest.TestCase):
             svc._rate_hits.clear()
 
 
+class ImageOptimizeTest(unittest.TestCase):
+    """图片压缩转码：原图体积大幅下降，且保持可解码。"""
+
+    def _noisy_image(self, fmt: str, size=(720, 405), frames: int = 1) -> bytes:
+        from PIL import Image
+        import io as _io
+        import random
+
+        rnd = random.Random(7)
+        # 纯随机噪声快速生成大体积测试图，避免逐像素循环拖慢测试
+        imgs = [
+            Image.frombytes("RGB", size, rnd.randbytes(size[0] * size[1] * 3))
+            for _ in range(frames)
+        ]
+        buf = _io.BytesIO()
+        if frames > 1:
+            imgs[0].save(
+                buf, fmt, save_all=True, append_images=imgs[1:],
+                duration=[100] * frames, loop=0,
+            )
+        else:
+            imgs[0].save(buf, fmt)
+        return buf.getvalue()
+
+    def test_static_png_to_webp_smaller(self):
+        from PIL import Image
+        import io as _io
+
+        raw = self._noisy_image("PNG")
+        self.assertGreater(len(raw), 32 * 1024)
+        out, ctype = svc._optimize_image(raw, "image/png")
+        self.assertEqual(ctype, "image/webp")
+        self.assertLess(len(out), len(raw))
+        with Image.open(_io.BytesIO(out)) as im:
+            self.assertLessEqual(im.size[0], svc.IMAGE_MAX_WIDTH)
+            self.assertEqual(im.format, "WEBP")
+
+    def test_animated_gif_to_webp_smaller(self):
+        from PIL import Image
+        import io as _io
+
+        raw = self._noisy_image("GIF", size=(320, 180), frames=4)
+        self.assertGreater(len(raw), 32 * 1024)
+        out, ctype = svc._optimize_image(raw, "image/gif")
+        self.assertEqual(ctype, "image/webp")
+        self.assertLess(len(out), len(raw))
+        with Image.open(_io.BytesIO(out)) as im:
+            self.assertLessEqual(im.size[0], svc.GIF_MAX_WIDTH)
+            self.assertGreater(getattr(im, "n_frames", 1), 1)
+
+    def test_tiny_image_untouched(self):
+        from PIL import Image
+        import io as _io
+
+        buf = _io.BytesIO()
+        Image.new("RGB", (8, 8), (1, 2, 3)).save(buf, "PNG")
+        raw = buf.getvalue()
+        out, ctype = svc._optimize_image(raw, "image/png")
+        self.assertEqual(out, raw)
+        self.assertEqual(ctype, "image/png")
+
+    def test_broken_bytes_fallback(self):
+        raw = b"not an image" * 5000
+        out, ctype = svc._optimize_image(raw, "image/png")
+        self.assertEqual(out, raw)
+        self.assertEqual(ctype, "image/png")
+
+    def test_cache_key_versioned(self):
+        d1 = svc._image_cache_digest("https://example.com/a.png")
+        saved = svc.IMAGE_TRANSCODE_VERSION
+        try:
+            svc.IMAGE_TRANSCODE_VERSION = saved + "-next"
+            d2 = svc._image_cache_digest("https://example.com/a.png")
+        finally:
+            svc.IMAGE_TRANSCODE_VERSION = saved
+        self.assertNotEqual(d1, d2)
+
+
 if __name__ == "__main__":
     unittest.main()

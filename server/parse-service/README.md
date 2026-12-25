@@ -122,6 +122,8 @@ python examples/agent_news_digest.py --list-feeds             # 查看内置 RSS
 
 - 服务端带来源站点 Referer（微信图片为 `https://mp.weixin.qq.com/`）抓取图片并返回字节；**公开接口**。
 - 仅接受 `image/png|jpeg|webp|gif|avif|bmp`，单张上限 12MiB（超限返回 413，不截断损坏图片），响应 `Cache-Control: public, max-age=604800, immutable`。
+- 自动压缩转码（Pillow，缺失时回退原图）：静态图最大宽 720px 转 WebP(q78)；动图最大宽 400px、抽帧 ≤240 转动画 WebP(q55)，转码失败回退原图。
+- 响应使用流式发送并支持 Range（206）/ETag；缓存键含转码版本 `IMAGE_TRANSCODE_VERSION`，升级压缩参数后旧缓存自动失效。
 - 磁盘缓存目录 `READKEEP_IMAGE_CACHE`（默认 `/opt/readkeep-parse/cache/images`），上限 `READKEEP_IMAGE_CACHE_MAX`（默认 300MiB），超限按最旧文件清理到 80%。
 - 图片请求独立限流：默认每 IP 每分钟 300 次（`READKEEP_IMAGE_RATE_LIMIT`）。
 - 代理基地址由 `READKEEP_PUBLIC_BASE` 决定（默认 `https://161.33.136.63.sslip.io`）。

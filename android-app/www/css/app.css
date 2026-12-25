@@ -163,6 +163,8 @@ mark.q{background:rgba(138,106,62,.3);color:inherit;border-radius:2px;padding:0 
 .rd-fig{margin:1.4em 0;text-align:center}
 .rd-fig img{display:block;width:100%;max-width:100%;height:auto;border-radius:10px;
   border:1px solid var(--line);background:var(--sunk)}
+/* 懒加载占位：未进入视口前用 4:3 占位，避免图片加载后页面跳动 */
+.rd-fig img:not([src]){aspect-ratio:4/3;min-height:120px}
 .rd-fig.broken img{display:none}
 .rd-fig.broken::after{content:'图片加载失败 · 点击重试';display:flex;align-items:center;justify-content:center;
   min-height:96px;margin:0 auto;border:1px dashed var(--line);border-radius:10px;

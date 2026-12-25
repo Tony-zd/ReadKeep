@@ -8,8 +8,8 @@ ReadKeep 是面向 Android 的本地优先稍后读应用。正文、图片、�
 
 ## 下载
 
-- **Gitee Release v1.0.13**：<https://gitee.com/zhongda-st/readkeep/releases/tag/v1.0.13>
-- **APK 直链**：<https://gitee.com/zhongda-st/readkeep/releases/download/v1.0.13/readkeep-v1.0.13.apk>
+- **Gitee Release v1.0.14**：<https://gitee.com/zhongda-st/readkeep/releases/tag/v1.0.14>
+- **APK 直链**：<https://gitee.com/zhongda-st/readkeep/releases/download/v1.0.14/readkeep-v1.0.14.apk>
 - **备用直链（GitHub Pages）**：<https://tony-zd.github.io/cardwallet-release/apk/readkeep-latest.apk>
 - **多应用下载页**：<https://tony-zd.github.io/cardwallet-release/download.html>
 
