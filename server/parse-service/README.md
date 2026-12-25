@@ -29,6 +29,7 @@
 
 - 服务端环境变量 `READKEEP_API_TOKEN` 配置后，`/api/parse`、`/api/inbox*` 必须带请求头：
   `Authorization: Bearer <token>`；缺失/错误返回 HTTP 401 `{"ok":false,"error":"unauthorized"}`。
+- `READKEEP_API_TOKEN` 支持逗号分隔多个 token（如 `old,new`），用于零中断轮换：先追加新 token 并部署，客户端/Agent 迁移完成后再移除旧 token。
 - 未配置 `READKEEP_API_TOKEN` 时不校验（灰度阶段，便于先发 App 再开鉴权）。
 - `/api/image` 与 `/health` 始终公开。
 - 本地 systemd 中不要把 token 写进仓库文件；在服务器上单独给 `/etc/systemd/system/readkeep-parse.service` 加 `Environment=READKEEP_API_TOKEN=...`。
@@ -129,7 +130,7 @@ python examples/agent_news_digest.py --list-feeds             # 查看内置 RSS
 
 | 变量 | 默认 | 说明 |
 |---|---|---|
-| `READKEEP_API_TOKEN` | 空（不校验） | `/api/parse`、`/api/inbox*` 的 Bearer token |
+| `READKEEP_API_TOKEN` | 空（不校验） | `/api/parse`、`/api/inbox*` 的 Bearer token，逗号分隔可配多个（轮换过渡） |
 | `READKEEP_INBOX_DB` | `/opt/readkeep-parse/data/inbox.db` | 待收队列 SQLite 路径 |
 | `READKEEP_RATE_LIMIT` | `30` | `/api/parse` 每 IP 每分钟次数 |
 | `READKEEP_INBOX_RATE_LIMIT` | `30` | `/api/inbox*` 每 IP 每分钟次数 |
@@ -158,7 +159,7 @@ python -m unittest discover -s tests -v
 
 ## 服务器部署（Oracle Linux 9 + Caddy HTTPS）
 
-后端只监听 `127.0.0.1:3001`；公网入口由 Caddy 提供 HTTPS。旧地址 `http://161.33.136.63:3000` 由 Caddy 301 跳转到 HTTPS，仅作为升级过渡，不直连应用。
+后端只监听 `127.0.0.1:3001`；公网入口由 Caddy 提供 HTTPS（`https://161.33.136.63.sslip.io`）。旧地址 `http://161.33.136.63:3000` 由 Caddy 301 跳转到 HTTPS，仅作为升级过渡，不直连应用；旧客户端全部迁移到 v1.0.13 后应关闭 3000 端口。
 
 ```bash
 # 1) 应用

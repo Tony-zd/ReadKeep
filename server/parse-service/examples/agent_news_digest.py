@@ -12,7 +12,7 @@
   python agent_news_digest.py --list-feeds
 
 配置（优先级：命令行 > 环境变量 > 同目录 .agent.env）：
-  READKEEP_URL    服务地址，默认 http://161.33.136.63:3000
+  READKEEP_URL    服务地址，默认 https://161.33.136.63.sslip.io
   READKEEP_TOKEN  Bearer token
   READKEEP_PROXY  可选 HTTP 代理，如 http://127.0.0.1:5706；不填用系统/环境默认
 """
@@ -30,7 +30,7 @@ from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 
-DEFAULT_BASE = "http://161.33.136.63:3000"
+DEFAULT_BASE = "https://161.33.136.63.sslip.io"
 BATCH_MAX = 10
 STATE_FILE = Path.home() / ".readkeep_agent_state.json"
 STATE_KEEP = 500
