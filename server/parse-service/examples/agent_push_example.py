@@ -8,7 +8,7 @@
   READKEEP_TOKEN=xxx python agent_push_example.py https://example.com/a https://example.com/b
 
 环境变量：
-  READKEEP_URL    服务地址，默认 http://161.33.136.63:3000
+  READKEEP_URL    服务地址，默认 https://161.33.136.63.sslip.io
   READKEEP_TOKEN  Bearer token（服务端未配置 READKEEP_API_TOKEN 时可留空）
 """
 from __future__ import annotations
@@ -22,7 +22,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 
-DEFAULT_BASE = "http://161.33.136.63:3000"
+DEFAULT_BASE = "https://161.33.136.63.sslip.io"
 BATCH_MAX = 10
 
 

@@ -9,16 +9,17 @@
 - Android 关闭明文流量（`usesCleartextTraffic=false`），并显式覆盖 Capacitor 插件 manifest 中的 `true`。
 - 默认/已保存的旧服务地址 `http://161.33.136.63:3000` 在启动时自动迁移为 HTTPS 地址。
 - 图片代理基地址默认改为 HTTPS；新增 `server/parse-service/Caddyfile` 与 `caddy.service`，服务单元绑定回环地址。
+- 解析服务 0.4.2：`READKEEP_API_TOKEN` 支持逗号分隔多个 token，用于零中断轮换（先新旧并存，客户端迁移后再移除旧 token）。
 
 ### 发布信息
 
 - 包名：`com.readkeep.app`
 - versionCode：14
 - 最低 Android 6.0（API 23）
-- 解析服务版本：0.4.1（接口契约不变）
+- 解析服务版本：0.4.2（接口契约不变）
 - APK MD5：`4c3d3061241221e22756a5544ade3c9f`
 - 签名证书 SHA-256：`10bf2ef4cf1a978ad8660b530f570dd31d4ab6ccec56dcdd24a933bc176536b6`
-- 状态：已构建并通过服务端 11 项接口回归、App 66 项前端回归；尚未发布到 Release 仓。
+- 状态：已发布到 Gitee Release 与 GitHub Pages 下载页；服务端 12 项接口回归、App 66 项前端回归通过。
 
 ## v1.0.12 — 2026-12-25
 

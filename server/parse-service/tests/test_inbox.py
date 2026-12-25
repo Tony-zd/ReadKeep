@@ -50,7 +50,7 @@ def fake_parse_mixed(url):
 class InboxApiTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        svc.API_TOKEN = "test-token"
+        svc.API_TOKENS = ["test-token"]
         svc.INBOX_RATE_LIMIT_PER_MINUTE = 1000
         cls.client = svc.app.test_client()
 
@@ -93,6 +93,19 @@ class InboxApiTest(unittest.TestCase):
     def test_cors_allows_authorization(self):
         r = self.client.options("/api/inbox")
         self.assertIn("Authorization", r.headers.get("Access-Control-Allow-Headers", ""))
+
+    def test_multiple_tokens_rotation(self):
+        """逗号分隔多 token：新旧 token 并存，便于零中断轮换。"""
+        saved = list(svc.API_TOKENS)
+        try:
+            svc.API_TOKENS = ["old-token", "new-token"]
+            for tok in ("old-token", "new-token"):
+                r = self.client.get("/api/inbox", headers={"Authorization": "Bearer " + tok})
+                self.assertEqual(r.status_code, 200, tok)
+            r = self.client.get("/api/inbox", headers={"Authorization": "Bearer other"})
+            self.assertEqual(r.status_code, 401)
+        finally:
+            svc.API_TOKENS = saved
 
     # ---------- 投稿 / 解析 ----------
     @mock.patch.object(svc, "_parse_url", side_effect=fake_parse_ok)

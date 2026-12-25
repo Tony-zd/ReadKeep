@@ -41,7 +41,7 @@ logging.basicConfig(
 )
 log = logging.getLogger("readkeep.parse")
 
-APP_VERSION = "0.4.1"
+APP_VERSION = "0.4.2"
 MAX_BODY_BYTES = 8 * 1024
 MAX_HTML_BYTES = 5 * 1024 * 1024
 FETCH_TIMEOUT = (8, 20)
@@ -58,7 +58,12 @@ INBOX_RATE_LIMIT_PER_MINUTE = int(os.environ.get("READKEEP_INBOX_RATE_LIMIT", "3
 INBOX_BATCH_MAX = 10
 INBOX_LIST_LIMIT = 200
 VALID_ARTICLE_STATUS = ("inbox", "later", "read")
-API_TOKEN = os.environ.get("READKEEP_API_TOKEN", "").strip()
+# 支持逗号分隔的多个 token，便于零中断轮换：先加入新 token，客户端迁移后再移除旧 token。
+API_TOKENS = [
+    t.strip()
+    for t in os.environ.get("READKEEP_API_TOKEN", "").split(",")
+    if t.strip()
+]
 
 # 图片代理：微信图片按 Referer 防盗链，服务端带微信 Referer 抓取后转给客户端。
 IMAGE_CACHE_DIR = os.environ.get(
@@ -115,14 +120,19 @@ def _utc_iso(offset_days: int = 0) -> str:
 
 
 def _authorized() -> bool:
-    """静态 Bearer token 鉴权；未配置 READKEEP_API_TOKEN 时不强制（灰度）。"""
-    token = API_TOKEN
-    if not token:
+    """静态 Bearer token 鉴权；READKEEP_API_TOKEN 支持逗号分隔多 token，未配置时不强制（灰度）。"""
+    if not API_TOKENS:
         return True
     header = request.headers.get("Authorization") or ""
     if not header.startswith("Bearer "):
         return False
-    return hmac.compare_digest(header[7:].strip(), token)
+    presented = header[7:].strip()
+    # 逐 token 常量时间比较，避免提前返回泄露匹配位置
+    matched = False
+    for token in API_TOKENS:
+        if hmac.compare_digest(presented, token):
+            matched = True
+    return matched
 
 
 def _allow_request(ip: str, limit: int = RATE_LIMIT_PER_MINUTE, bucket: str = "parse") -> bool:
