@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: ReadKeep Parse & Inbox API
-  version: 0.4.1
+  version: 0.4.2
   description: |
     ReadKeep 轻量解析服务与 Agent 投稿接口。
 
