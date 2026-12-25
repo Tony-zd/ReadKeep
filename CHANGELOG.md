@@ -1,5 +1,23 @@
 # Changelog
 
+## v1.0.12 — 2026-12-25
+
+### 新增
+
+- Agent 开放接口（解析服务 0.4.0）：待收队列 `POST /api/inbox`（单条/批量 ≤10）、`GET /api/inbox`、`GET /api/inbox/{id}`、`POST /api/inbox/ack`；SQLite 队列（`/opt/readkeep-parse/data/inbox.db`）、URL 去重、30 天清理、独立限流 30 次/分。
+- 鉴权：`READKEEP_API_TOKEN` 静态 Bearer token 保护 `/api/parse` 与 `/api/inbox*`；`/api/image`、`/health` 保持公开；未配置 token 时不校验（灰度兼容旧版 App）。
+- App 端同步：设置 →「解析服务」新增 Token 输入、「立即同步」与上次同步时间；书柜顶部同步按钮；启动/回前台自动拉取；按 URL 去重落库（状态/标签/`agent` 标签/agent 备注为 note 标注），落库后 ACK；图片代理地址跟随当前配置的服务地址重写。
+- 文档与测试：`openapi.yaml`、README「Agent 接入」、`examples/agent_push_example.py`、`tests/test_inbox.py`（11 项）。
+
+### 发布信息
+
+- 包名：`com.readkeep.app`
+- versionCode：13
+- 最低 Android 6.0（API 23）
+- 解析服务版本：0.4.0
+- APK MD5：`935c0712d6338fc61870542b0096c421`
+- 签名证书 SHA-256：`10bf2ef4cf1a978ad8660b530f570dd31d4ab6ccec56dcdd24a933bc176536b6`
+
 ## v1.0.11 — 2026-12-24
 
 ### 修复
