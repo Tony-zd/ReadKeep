@@ -23,7 +23,7 @@ const S={
   toastTimer:null
 };
 const $=s=>document.querySelector(s);
-const APP_VERSION='1.0.13 (14)';
+const APP_VERSION='1.0.14 (15)';
 const view=$('#view');
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const reEsc=s=>String(s).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
@@ -398,7 +398,7 @@ async function renderReader(){
   const sum=anns.find(x=>x.type==='summary');
   const summaryHtml=`<div class="rd-end">这一篇的摘要<textarea id="rdSummary" data-act="rd-summary" placeholder="写下这篇让你停下来的地方…">${esc(sum?sum.note:'')}</textarea></div>`;
   const renderBlock=isFirst=>b=>{
-    if(b.type==='img')return `<figure class="rd-fig"><img src="${esc(b.src)}" alt="" decoding="async" referrerpolicy="no-referrer"></figure>`;
+    if(b.type==='img')return `<figure class="rd-fig"><img data-src="${esc(b.src)}" alt="" decoding="async" referrerpolicy="no-referrer"></figure>`;
     return `<p${isFirst&&b.pi===0?' class="ni"':''} data-p="${b.pi}">${decorateText(b.text,b.pi,anns)}</p>`;
   };
   const html=titleHtml+blocks.map(renderBlock(true)).join('')+summaryHtml+'<span id="rdEndMark" aria-hidden="true" style="display:inline-block;width:1px;height:1px;visibility:hidden"></span>';
@@ -424,11 +424,16 @@ function applyRdStyle(){
   art.style.setProperty('--lh',S.lh);art.style.setProperty('--ls',S.ls+'px');
   $('#rdInner').style.setProperty('--col',S.pad<=22?'340px':S.pad<=26?'310px':'270px');
 }
-/* 图片加载：<img> 直连失败时用 fetch 取回 Blob 再显示（真机 WebView 偶发拦截 http 图片时的兜底），
+/* 图片加载：只加载当前页附近可见的图片（懒加载，避免整篇十几张图同时下载堵住带宽）；
+   <img> 直连失败时用 fetch 取回 Blob 再显示（真机 WebView 偶发拦截图片时的兜底），
    仍失败则显示可点击重试的占位，不静默隐藏。 */
 const RD_IMG_CONCURRENCY=3,RD_IMG_TIMEOUT=30000;
-let rdFetchQueue=[],rdFetchActive=0;
+let rdFetchQueue=[],rdFetchActive=0,rdImgObserver=null;
+function disconnectReaderImages(){
+  if(rdImgObserver){try{rdImgObserver.disconnect()}catch(e){} rdImgObserver=null;}
+}
 function revokeReaderBlobs(){
+  disconnectReaderImages();
   rdFetchQueue=[];
   document.querySelectorAll('#rdArt img[data-blob]').forEach(img=>{
     try{URL.revokeObjectURL(img.dataset.blob)}catch(e){}
@@ -482,22 +487,50 @@ async function fetchFigureWithRetry(fig){
     if(fig)delete fig.dataset.fetching;
   }
 }
+function loadFigureImage(fig){
+  const img=fig&&fig.querySelector('img');if(!img)return;
+  if(img.dataset.loading==='1'||img.getAttribute('src'))return;
+  const src=img.dataset.src;if(!src){fig.classList.add('broken');return}
+  img.dataset.loading='1';
+  img.src=src;
+}
 function wireReaderImages(){
+  disconnectReaderImages();
   const art=$('#rdArt');if(!art)return;
-  art.querySelectorAll('figure.rd-fig').forEach(fig=>{
+  const figs=Array.from(art.querySelectorAll('figure.rd-fig'));
+  figs.forEach(fig=>{
     const img=fig.querySelector('img');if(!img||img.dataset.wired==='1')return;
     img.dataset.wired='1';
-    img.dataset.src=img.getAttribute('src')||'';
+    img.dataset.src=img.dataset.src||img.getAttribute('src')||'';
+    img.removeAttribute('src');
     img.addEventListener('error',()=>{
       if(img.dataset.fetchTried==='1'){fig.classList.add('broken');return}
       img.dataset.fetchTried='1';
       queueFigureFetch(fig);
     });
-    /* 绑定监听前就已加载失败的图片直接进入 fetch 兜底 */
-    if(img.complete&&img.naturalWidth===0&&img.dataset.src){
-      img.dataset.fetchTried='1';
-      queueFigureFetch(fig);
-    }
+  });
+  if(!('IntersectionObserver' in window)){figs.forEach(loadFigureImage);return;}
+  const scrollMode=S.turnMode==='scroll';
+  const margin=scrollMode?700:900;
+  /* 首屏附近图片立即加载，不等观察器回调，避免首屏空白闪烁 */
+  const rootRect=art.getBoundingClientRect();
+  const nearRoot=fig=>{
+    const r=fig.getBoundingClientRect();
+    return scrollMode
+      ?(r.bottom>=rootRect.top-margin && r.top<=rootRect.bottom+margin)
+      :(r.right>=rootRect.left-margin && r.left<=rootRect.right+margin);
+  };
+  /* 分页模式横向预加载前后约一页；连续模式纵向预加载上下约一屏 */
+  rdImgObserver=new IntersectionObserver(entries=>{
+    entries.forEach(en=>{
+      if(!en.isIntersecting)return;
+      if(rdImgObserver)rdImgObserver.unobserve(en.target);
+      loadFigureImage(en.target);
+    });
+  },{root:art,rootMargin:scrollMode?'700px 0px 700px 0px':'0px 900px 0px 900px',threshold:0});
+  figs.forEach(fig=>{
+    if(nearRoot(fig)){loadFigureImage(fig);return;}
+    rdImgObserver.observe(fig);
   });
 }
 function retryFigure(fig){
