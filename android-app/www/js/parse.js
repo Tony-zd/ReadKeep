@@ -69,8 +69,17 @@ async function remoteParse(url,service){
   return{ok:true,article:data.article};
 }
 
+/* 服务地址默认走 HTTPS；旧版内嵌的 HTTP 地址在读取时自动迁移 */
+const DEFAULT_SERVICE='https://161.33.136.63.sslip.io';
+const LEGACY_SERVICE='http://161.33.136.63:3000';
+
 function serviceUrl(){
-  return (localStorage.getItem('rk_service_url')||'http://161.33.136.63:3000').replace(/\/$/,'');
+  let url=(localStorage.getItem('rk_service_url')||DEFAULT_SERVICE).trim().replace(/\/+$/,'');
+  if(url===LEGACY_SERVICE){
+    url=DEFAULT_SERVICE;
+    try{localStorage.setItem('rk_service_url',url)}catch(e){/* 隐私模式等场景下仅本次生效 */}
+  }
+  return url;
 }
 function serviceToken(){
   return (localStorage.getItem('rk_service_token')||'').trim();

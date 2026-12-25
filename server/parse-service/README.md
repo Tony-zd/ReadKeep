@@ -47,7 +47,7 @@
 **1. 投稿**：`POST /api/inbox`
 
 ```bash
-curl -sS -X POST http://161.33.136.63:3000/api/inbox \
+curl -sS -X POST https://161.33.136.63.sslip.io/api/inbox \
   -H 'Content-Type: application/json' \
   -H 'Authorization: Bearer <token>' \
   -d '{"url":"https://sspai.com/post/120954","tags":["AI"],"note":"agent 为什么选它","status":"inbox"}'
@@ -123,7 +123,7 @@ python examples/agent_news_digest.py --list-feeds             # 查看内置 RSS
 - 仅接受 `image/png|jpeg|webp|gif|avif|bmp`，单张上限 12MiB（超限返回 413，不截断损坏图片），响应 `Cache-Control: public, max-age=604800, immutable`。
 - 磁盘缓存目录 `READKEEP_IMAGE_CACHE`（默认 `/opt/readkeep-parse/cache/images`），上限 `READKEEP_IMAGE_CACHE_MAX`（默认 300MiB），超限按最旧文件清理到 80%。
 - 图片请求独立限流：默认每 IP 每分钟 300 次（`READKEEP_IMAGE_RATE_LIMIT`）。
-- 代理基地址由 `READKEEP_PUBLIC_BASE` 决定（默认 `http://161.33.136.63:3000`）。
+- 代理基地址由 `READKEEP_PUBLIC_BASE` 决定（默认 `https://161.33.136.63.sslip.io`）。
 
 ### 环境变量
 
@@ -136,7 +136,7 @@ python examples/agent_news_digest.py --list-feeds             # 查看内置 RSS
 | `READKEEP_IMAGE_RATE_LIMIT` | `300` | `/api/image` 每 IP 每分钟次数 |
 | `READKEEP_IMAGE_CACHE` | `/opt/readkeep-parse/cache/images` | 图片缓存目录 |
 | `READKEEP_IMAGE_CACHE_MAX` | 300MiB | 图片缓存上限 |
-| `READKEEP_PUBLIC_BASE` | `http://161.33.136.63:3000` | 图片代理地址基址 |
+| `READKEEP_PUBLIC_BASE` | `https://161.33.136.63.sslip.io` | 图片代理地址基址 |
 
 ## 本地运行
 
@@ -156,9 +156,12 @@ python -m unittest discover -s tests -v
 
 覆盖：401 鉴权、OPTIONS 预检与 CORS、投稿成功/重复/解析失败、批量部分失败与超限、非法参数、拉取、ACK 幂等、30 天清理、限流。
 
-## 服务器部署（Oracle Linux 9）
+## 服务器部署（Oracle Linux 9 + Caddy HTTPS）
+
+后端只监听 `127.0.0.1:3001`；公网入口由 Caddy 提供 HTTPS。旧地址 `http://161.33.136.63:3000` 由 Caddy 301 跳转到 HTTPS，仅作为升级过渡，不直连应用。
 
 ```bash
+# 1) 应用
 useradd -r -s /sbin/nologin readkeep || true
 mkdir -p /opt/readkeep-parse/data /opt/readkeep-parse/cache/images
 cp app.py requirements.txt openapi.yaml /opt/readkeep-parse/
@@ -167,12 +170,27 @@ cd /opt/readkeep-parse
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 chown -R readkeep:readkeep /opt/readkeep-parse
+
+# 2) Caddy（小内存机器用官方静态二进制，避免 dnf 在 512MiB 机器上被 OOM）
+mkdir -p /etc/caddy /var/lib/caddy/.local/share
+id caddy >/dev/null 2>&1 || useradd --system --home-dir /var/lib/caddy --create-home --shell /usr/sbin/nologin caddy
+cp Caddyfile /etc/caddy/Caddyfile
+cp caddy.service /etc/systemd/system/caddy.service
+chown -R caddy:caddy /var/lib/caddy
+
+# 3) systemd 与防火墙
 cp readkeep-parse.service /etc/systemd/system/
 systemctl daemon-reload
-systemctl enable --now readkeep-parse
-firewall-cmd --permanent --add-port=3000/tcp
+systemctl enable --now readkeep-parse caddy
+firewall-cmd --permanent --add-service=http
+firewall-cmd --permanent --add-service=https
+firewall-cmd --permanent --add-port=3000/tcp   # 仅 Caddy 301 跳转
 firewall-cmd --reload
 ```
+
+- `readkeep-parse.service` 绑定 `127.0.0.1:3001`。
+- `Caddyfile` 对外提供 `https://161.33.136.63.sslip.io`（无自有域名时的 sslip.io 免费入口），并让 3000 只做 HTTPS 跳转。
+- 若无自有域名，可将 `Caddyfile` 中的域名替换为你自己的 sslip.io 地址；正式推广时建议换成独立域名。
 
 gunicorn 配置：`--worker-class gthread --threads 4 --worker-connections 100 --timeout 300 --graceful-timeout 30 --max-requests 200`（慢速传输大图不会被 timeout 误杀）。
 
@@ -182,6 +200,7 @@ gunicorn 配置：`--worker-class gthread --threads 4 --worker-connections 100 -
 - 单次响应上限 5MiB（微信长文 HTML 约 4MiB），请求超时 8s/20s，最多 5 次重定向。
 - 简单内存限流：解析默认每 IP 每分钟 30 次（`READKEEP_RATE_LIMIT`），待收队列 30 次（`READKEEP_INBOX_RATE_LIMIT`），图片代理 300 次（`READKEEP_IMAGE_RATE_LIMIT`）。
 - 图片代理复用同一套 SSRF 校验，限制为图片类型与 12MiB 上限，不可作为通用代理滥用。
+- 公网只经 Caddy HTTPS；应用绑定 `127.0.0.1:3001`。3000 仅允许 Caddy 做 HTTP→HTTPS 301，不接触应用。
 - systemd `MemoryHigh=160M` / `MemoryMax=220M`，1 worker + gthread 4 threads，避免拖垮 512MiB 实例。
 
 ## 已知限制

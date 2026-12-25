@@ -1,0 +1,17 @@
+# ReadKeep Caddy 入口。
+# 后端只监听 127.0.0.1:3001；3000 仅做旧地址 HTTP -> HTTPS 跳转。
+161.33.136.63.sslip.io {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:3001
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+}
+
+http://:3000 {
+	redir https://161.33.136.63.sslip.io{uri} permanent
+}
