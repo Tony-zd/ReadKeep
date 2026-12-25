@@ -1,0 +1,302 @@
+openapi: 3.0.3
+info:
+  title: ReadKeep Parse & Inbox API
+  version: 0.4.0
+  description: |
+    ReadKeep 轻量解析服务与 Agent 投稿接口。
+
+    鉴权：服务端配置 `READKEEP_API_TOKEN` 后，`/api/parse`、`/api/inbox*`
+    必须带 `Authorization: Bearer <token>`；`/api/image` 与 `/health` 保持公开。
+    未配置 token 时不校验（灰度阶段）。
+servers:
+  - url: http://161.33.136.63:3000
+    description: 个人 Oracle 实例
+security:
+  - bearerAuth: []
+paths:
+  /health:
+    get:
+      summary: 健康检查
+      security: []
+      responses:
+        "200":
+          description: 服务信息
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  service: { type: string }
+                  version: { type: string }
+  /api/parse:
+    post:
+      summary: 解析单篇文章（不进入待收队列）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url]
+              properties:
+                url: { type: string, format: uri }
+      responses:
+        "200":
+          description: 解析结果（成功或 blocked/network/unsupported）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ParseResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/inbox:
+    get:
+      summary: 拉取待投递记录（status=parsed）
+      responses:
+        "200":
+          description: 待收列表
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/InboxItem"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+    post:
+      summary: 投稿（单条或批量）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - $ref: "#/components/schemas/InboxSubmitSingle"
+                - $ref: "#/components/schemas/InboxSubmitBatch"
+      responses:
+        "200":
+          description: |
+            单条：`{ok, id, url, status: parsed|failed|duplicate, article?, error?}`
+            批量：`{ok: true, results: [{url, ok, id, status, error}]}`
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/InboxSubmitSingleResult"
+                  - $ref: "#/components/schemas/InboxSubmitBatchResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/inbox/ack:
+    post:
+      summary: 确认已投递（App 落库成功后调用，幂等）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ids]
+              properties:
+                ids:
+                  type: array
+                  items: { type: integer }
+                  maxItems: 200
+      responses:
+        "200":
+          description: 实际更新数量
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  acked: { type: integer }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/inbox/{id}:
+    get:
+      summary: 查询单条投稿状态
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: 记录详情
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  item: { $ref: "#/components/schemas/InboxItem" }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: 不存在
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /api/image:
+    get:
+      summary: 图片代理（微信图片防盗链等），公开
+      security: []
+      parameters:
+        - name: url
+          in: query
+          required: true
+          schema: { type: string, format: uri }
+      responses:
+        "200":
+          description: 图片字节
+          content:
+            image/*:
+              schema: { type: string, format: binary }
+        "404":
+          description: 来源拒绝（blocked）或参数错误
+        "413":
+          description: 图片超过 12MiB 上限
+        "502":
+          description: 抓取失败或非图片
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  responses:
+    Unauthorized:
+      description: token 缺失或错误
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    BadRequest:
+      description: 参数错误
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    RateLimited:
+      description: 超出限流（默认 30 次/分/IP）
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Error:
+      type: object
+      properties:
+        ok: { type: boolean, example: false }
+        error:
+          type: string
+          enum: [invalid_request, unauthorized, rate_limited, parse_failed, duplicate, unsupported, not_found]
+        message: { type: string }
+    Article:
+      type: object
+      properties:
+        title: { type: string }
+        author: { type: string }
+        site: { type: string }
+        domain: { type: string }
+        abs: { type: string }
+        words: { type: integer }
+        mins: { type: integer }
+        imgs: { type: integer }
+        content_html: { type: string }
+        url: { type: string }
+    ParseResult:
+      type: object
+      properties:
+        ok: { type: boolean }
+        article: { $ref: "#/components/schemas/Article" }
+        error: { type: string }
+        url: { type: string }
+    InboxSubmitSingle:
+      type: object
+      required: [url]
+      properties:
+        url: { type: string, format: uri }
+        tags:
+          type: array
+          items: { type: string }
+        note: { type: string, maxLength: 2000 }
+        status:
+          type: string
+          enum: [inbox, later, read]
+          default: inbox
+    InboxSubmitBatch:
+      type: object
+      required: [urls]
+      properties:
+        urls:
+          type: array
+          minItems: 1
+          maxItems: 10
+          items: { type: string, format: uri }
+        tags:
+          type: array
+          items: { type: string }
+        note: { type: string }
+        status:
+          type: string
+          enum: [inbox, later, read]
+          default: inbox
+    InboxSubmitSingleResult:
+      type: object
+      properties:
+        ok: { type: boolean }
+        id: { type: integer }
+        url: { type: string }
+        status:
+          type: string
+          enum: [parsed, failed, duplicate]
+        error: { type: string }
+        article: { $ref: "#/components/schemas/Article" }
+    InboxSubmitBatchResult:
+      type: object
+      properties:
+        ok: { type: boolean }
+        results:
+          type: array
+          items:
+            type: object
+            properties:
+              url: { type: string }
+              ok: { type: boolean }
+              id: { type: integer, nullable: true }
+              status:
+                type: string
+                enum: [parsed, failed, duplicate]
+              error: { type: string }
+    InboxItem:
+      type: object
+      properties:
+        id: { type: integer }
+        url: { type: string }
+        status:
+          type: string
+          enum: [parsed, failed, delivered]
+        title: { type: string }
+        tags:
+          type: array
+          items: { type: string }
+        note: { type: string }
+        article_status:
+          type: string
+          enum: [inbox, later, read]
+        created_at: { type: string, format: date-time }
+        error: { type: string }
+        article: { $ref: "#/components/schemas/Article" }

@@ -27,7 +27,12 @@ assert "new ActionMode()" in webview_java and "getMenu() { return menu; }" in we
 assert "com.readkeep.app.ReaderWebView" in layout, "Capacitor 布局未替换为 ReaderWebView"
 appjs = (www / "js" / "app.js").read_text(encoding="utf-8")
 gradle = (root / "android-app" / "android" / "app" / "build.gradle").read_text(encoding="utf-8")
-assert "APP_VERSION='1.0.11 (12)'" in appjs, "应用内版本号未更新"
+assert "APP_VERSION='1.0.12 (13)'" in appjs, "应用内版本号未更新"
+assert "syncInbox" in appjs and "markSyncUi" in appjs and "rk_last_sync" in appjs, "App 端同步逻辑未实现"
+assert "tagArticle" in appjs and "tagArticle" in (www / "js" / "db.js").read_text(encoding="utf-8"), "同步标签落库未实现"
+_parsejs=(www / "js" / "parse.js").read_text(encoding="utf-8")
+assert "syncInbox" in _parsejs and "ackInbox" in _parsejs and "rk_service_token" in _parsejs, "ParseClient 同步/鉴权未实现"
+assert "Authorization" in _parsejs and "Bearer" in _parsejs, "token 请求头未实现"
 assert "wireReaderImages" in appjs and "queueFigureFetch" in appjs and "retryFigure" in appjs, "图片加载兜底/占位重试未实现"
 assert "fetch(src,{mode:'cors',signal:ctrl.signal})" in appjs, "图片 fetch 兜底未实现"
 assert "AbortController" in appjs and "RD_IMG_CONCURRENCY" in appjs, "图片并发队列/超时未实现"
@@ -56,8 +61,9 @@ assert "reader-type-close" in appjs and "setTypePanel" in appjs, "排版面板�
 assert "tapzone" not in (www / "index.html").read_text(encoding="utf-8"), "隐形翻页热区未移除"
 parsejs = (www / "js" / "parse.js").read_text(encoding="utf-8")
 assert "rk_service_mode')||'remote'" in parsejs and "http://161.33.136.63:3000" in parsejs, "ParseClient 默认远端配置未更新"
-assert "versionCode 12" in gradle and 'versionName "1.0.11"' in gradle, "APK 版本号未升级"
+assert "versionCode 13" in gradle and 'versionName "1.0.12"' in gradle, "APK 版本号未升级"
 assert "proxiedImgSrc" in appjs and "WECHAT_IMG_RE" in appjs, "微信图片代理重写未实现"
+assert "base.origin+u.pathname+u.search" in appjs, "图片代理 host 未按服务地址重写"
 parsejs = (www / "js" / "parse.js").read_text(encoding="utf-8")
 assert "imageProxy" in parsejs and "/api/image?url=" in parsejs, "ParseClient 未提供图片代理地址"
 serverpy = (root / "server" / "parse-service" / "app.py").read_text(encoding="utf-8")
@@ -241,6 +247,45 @@ const out=[];const ok=(n,c)=>out.push((c?'PASS':'FAIL')+' '+n);
     ok('placeholder cleared after retry', !q('#rdArt .rd-fig.broken'));
     APP.closeReader(); await sleep(120);
     ok('reader blob urls revoked', !q('#rdArt img[data-blob]'));
+
+    // Agent 同步：拉取 → 写库（状态/标签/note）→ ACK → 本地去重
+    const countBefore=(await APP.DB.articles(null)).length;
+    const syncAck=[];let syncCalled=0;
+    const origSync=window.ParseClient.syncInbox,origAck=window.ParseClient.ackInbox;
+    window.ParseClient.syncInbox=async()=>{syncCalled++;return [
+      {id:101,url:'https://example.com/agent-1',title:'Agent 文章一',tags:['AI'],note:'agent 笔记',article_status:'later',created_at:'2026-12-25T01:00:00Z',
+        article:{title:'Agent 文章一',author:'作者',site:'示例',domain:'example.com',abs:'摘要',words:10,mins:1,imgs:0,content_html:'<p>Agent 正文</p>'}},
+      {id:102,url:'https://example.com/agent-1',title:'重复 URL 不同 id',tags:[],article_status:'inbox',
+        article:{title:'重复',content_html:'<p>x</p>'}},
+      {id:103,url:'https://sspai.com/post/89566',title:'本地已有',tags:[],article_status:'inbox',
+        article:{title:'本地已有',content_html:'<p>old</p>'}}
+    ]};
+    window.ParseClient.ackInbox=async ids=>{syncAck.push(...ids);return ids.length};
+    localStorage.setItem('rk_service_mode','remote');
+    await APP.syncInbox({manual:true});
+    await sleep(200);
+    const artsAfter=await APP.DB.articles(null);
+    const agentArt=artsAfter.find(a=>a.url==='https://example.com/agent-1');
+    ok('sync adds remote article', !!agentArt && artsAfter.length===countBefore+1);
+    ok('sync applies status and tags', !!agentArt && agentArt.status==='later' && (agentArt.tags||[]).includes('agent') && (agentArt.tags||[]).includes('AI'));
+    const syncAnns=agentArt?await APP.DB.annotationsByArticle(agentArt.id):[];
+    ok('sync saves agent note', syncAnns.some(x=>x.type==='note'&&x.note==='agent 笔记'&&x.para_index===-1));
+    ok('sync acks all fetched ids', syncAck.includes(101)&&syncAck.includes(102)&&syncAck.includes(103));
+    ok('sync dedupes batch and local urls', artsAfter.filter(a=>a.url==='https://example.com/agent-1').length===1 && artsAfter.filter(a=>a.url==='https://sspai.com/post/89566').length===1);
+    ok('sync records last time', !!localStorage.getItem('rk_last_sync'));
+    // 并发保护：同步进行中再次触发不会重复请求
+    const beforeGuard=syncCalled;
+    const p1=APP.syncInbox({manual:true});APP.syncInbox({manual:true});
+    await p1;await sleep(120);
+    ok('sync single-flight guard', syncCalled===beforeGuard+1);
+    window.ParseClient.syncInbox=origSync;window.ParseClient.ackInbox=origAck;
+    ok('shelf has sync button', !!q('#syncBtn'));
+    // 设置弹层：token 输入与立即同步按钮
+    APP.S.tab='settings';await APP.renderView();await sleep(120);
+    q('[data-act="service"]').click();await sleep(150);
+    ok('service sheet has token field', !!q('#svcToken') && !!q('#svcUrl') && !!q('#sheet [data-act="sync-now"]'));
+    APP.handleBack();await sleep(120);
+    APP.S.tab='shelf';await APP.renderView();await sleep(120);
     ok('no runtime error', (window.__ERRS__||[]).length===0);
   }catch(e){out.push('EXCEPTION '+e.message)}
   const d=document.createElement('div');d.id='SELFTEST';d.textContent=out.join(' | ');

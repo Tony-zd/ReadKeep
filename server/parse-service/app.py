@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
 import html as html_lib
 import ipaddress
 import json
@@ -22,6 +23,7 @@ import logging
 import os
 import re
 import socket
+import sqlite3
 import threading
 import time
 from collections import defaultdict, deque
@@ -39,13 +41,24 @@ logging.basicConfig(
 )
 log = logging.getLogger("readkeep.parse")
 
-APP_VERSION = "0.3.1"
+APP_VERSION = "0.4.0"
 MAX_BODY_BYTES = 8 * 1024
 MAX_HTML_BYTES = 5 * 1024 * 1024
 FETCH_TIMEOUT = (8, 20)
 MAX_REDIRECTS = 5
 MIN_TEXT_CHARS = 200
 RATE_LIMIT_PER_MINUTE = int(os.environ.get("READKEEP_RATE_LIMIT", "30"))
+
+# Agent 开放接口：待收队列（SQLite）+ 静态 Bearer token。
+INBOX_DB_PATH = os.environ.get(
+    "READKEEP_INBOX_DB", "/opt/readkeep-parse/data/inbox.db"
+)
+INBOX_RETENTION_DAYS = 30
+INBOX_RATE_LIMIT_PER_MINUTE = int(os.environ.get("READKEEP_INBOX_RATE_LIMIT", "30"))
+INBOX_BATCH_MAX = 10
+INBOX_LIST_LIMIT = 200
+VALID_ARTICLE_STATUS = ("inbox", "later", "read")
+API_TOKEN = os.environ.get("READKEEP_API_TOKEN", "").strip()
 
 # 图片代理：微信图片按 Referer 防盗链，服务端带微信 Referer 抓取后转给客户端。
 IMAGE_CACHE_DIR = os.environ.get(
@@ -95,6 +108,21 @@ app.config["MAX_CONTENT_LENGTH"] = MAX_BODY_BYTES
 
 _rate_lock = threading.Lock()
 _rate_hits: Dict[str, deque] = defaultdict(deque)
+
+
+def _utc_iso(offset_days: int = 0) -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + offset_days * 86400))
+
+
+def _authorized() -> bool:
+    """静态 Bearer token 鉴权；未配置 READKEEP_API_TOKEN 时不强制（灰度）。"""
+    token = API_TOKEN
+    if not token:
+        return True
+    header = request.headers.get("Authorization") or ""
+    if not header.startswith("Bearer "):
+        return False
+    return hmac.compare_digest(header[7:].strip(), token)
 
 
 def _allow_request(ip: str, limit: int = RATE_LIMIT_PER_MINUTE, bucket: str = "parse") -> bool:
@@ -729,10 +757,177 @@ def _parse_url(url: str) -> dict:
     return {"ok": True, "article": article}
 
 
+# ---------------- Agent 待收队列（SQLite） ----------------
+
+_inbox_write_lock = threading.Lock()
+INBOX_DDL = """
+CREATE TABLE IF NOT EXISTS inbox(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  url TEXT NOT NULL UNIQUE,
+  status TEXT NOT NULL DEFAULT 'parsed',
+  error TEXT NOT NULL DEFAULT '',
+  title TEXT NOT NULL DEFAULT '',
+  article_json TEXT NOT NULL DEFAULT '',
+  article_status TEXT NOT NULL DEFAULT 'inbox',
+  tags_json TEXT NOT NULL DEFAULT '[]',
+  note TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  delivered_at TEXT
+)
+"""
+
+
+def _inbox_db():
+    directory = os.path.dirname(INBOX_DB_PATH)
+    if directory:
+        os.makedirs(directory, exist_ok=True)
+    conn = sqlite3.connect(INBOX_DB_PATH, timeout=10)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA busy_timeout=5000")
+    conn.execute(INBOX_DDL)
+    return conn
+
+
+def _inbox_row_to_item(row: sqlite3.Row, include_article: bool = True) -> dict:
+    try:
+        tags = json.loads(row["tags_json"] or "[]")
+    except Exception:
+        tags = []
+    item = {
+        "id": row["id"],
+        "url": row["url"],
+        "status": row["status"],
+        "title": row["title"],
+        "tags": tags,
+        "note": row["note"],
+        "article_status": row["article_status"],
+        "created_at": row["created_at"],
+        "error": row["error"],
+    }
+    if include_article and row["article_json"]:
+        try:
+            item["article"] = json.loads(row["article_json"])
+        except Exception:
+            item["article"] = None
+    return item
+
+
+def _inbox_cleanup(conn) -> None:
+    cutoff = _utc_iso(-INBOX_RETENTION_DAYS)
+    conn.execute(
+        "DELETE FROM inbox WHERE status='delivered' AND delivered_at IS NOT NULL AND delivered_at < ?",
+        (cutoff,),
+    )
+
+
+def _inbox_submit(url: str, tags: list, note: str, article_status: str):
+    """同步解析并写入队列；已存在 URL 返回 duplicate。返回 (result_dict, created)。"""
+    conn = _inbox_db()
+    try:
+        row = conn.execute("SELECT * FROM inbox WHERE url=?", (url,)).fetchone()
+        if row:
+            return {"ok": True, "id": row["id"], "url": url, "status": "duplicate"}, False
+    finally:
+        conn.close()
+
+    result = _parse_url(url)
+    now = _utc_iso()
+    tags_json = json.dumps(tags, ensure_ascii=False)
+    if result.get("ok") and result.get("article"):
+        article = result["article"]
+        status, error, title = "parsed", "", article.get("title") or ""
+        article_json = json.dumps(article, ensure_ascii=False)
+    else:
+        article = None
+        status = "failed"
+        error = result.get("error") or "parse_failed"
+        title = ""
+        article_json = ""
+
+    with _inbox_write_lock:
+        conn = _inbox_db()
+        try:
+            cur = conn.execute(
+                "INSERT INTO inbox(url,status,error,title,article_json,article_status,tags_json,note,created_at)"
+                " VALUES(?,?,?,?,?,?,?,?,?)",
+                (url, status, error, title, article_json, article_status, tags_json, note, now),
+            )
+            conn.commit()
+            _inbox_cleanup(conn)
+            conn.commit()
+            item_id = cur.lastrowid
+        except sqlite3.IntegrityError:
+            conn.rollback()
+            row = conn.execute("SELECT id FROM inbox WHERE url=?", (url,)).fetchone()
+            if row:
+                return {"ok": True, "id": row["id"], "url": url, "status": "duplicate"}, False
+            raise
+        finally:
+            conn.close()
+
+    if status == "parsed":
+        return {"ok": True, "id": item_id, "url": url, "status": "parsed", "article": article}, True
+    return {"ok": False, "id": item_id, "url": url, "status": "failed", "error": error}, True
+
+
+def _inbox_list_pending() -> list:
+    conn = _inbox_db()
+    try:
+        rows = conn.execute(
+            "SELECT * FROM inbox WHERE status='parsed' ORDER BY id ASC LIMIT ?",
+            (INBOX_LIST_LIMIT,),
+        ).fetchall()
+        return [_inbox_row_to_item(r, include_article=True) for r in rows]
+    finally:
+        conn.close()
+
+
+def _inbox_get(item_id: int):
+    conn = _inbox_db()
+    try:
+        row = conn.execute("SELECT * FROM inbox WHERE id=?", (item_id,)).fetchone()
+        return _inbox_row_to_item(row, include_article=True) if row else None
+    finally:
+        conn.close()
+
+
+def _inbox_ack(ids: list) -> int:
+    if not ids:
+        return 0
+    now = _utc_iso()
+    with _inbox_write_lock:
+        conn = _inbox_db()
+        try:
+            changed = 0
+            for item_id in ids:
+                cur = conn.execute(
+                    "UPDATE inbox SET status='delivered', delivered_at=? WHERE id=? AND status!='delivered'",
+                    (now, item_id),
+                )
+                changed += cur.rowcount or 0
+            conn.commit()
+            _inbox_cleanup(conn)
+            conn.commit()
+            return changed
+        finally:
+            conn.close()
+
+
+def _inbox_rate_ok() -> bool:
+    client_ip = request.headers.get("X-Forwarded-For", request.remote_addr or "unknown")
+    client_ip = client_ip.split(",")[0].strip()
+    return _allow_request(client_ip, limit=INBOX_RATE_LIMIT_PER_MINUTE, bucket="inbox")
+
+
+def _json_error(status: int, error: str, message: str):
+    return jsonify({"ok": False, "error": error, "message": message}), status
+
+
 @app.after_request
 def _add_cors_headers(response):
     response.headers["Access-Control-Allow-Origin"] = "*"
-    response.headers["Access-Control-Allow-Headers"] = "Content-Type"
+    response.headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization"
     response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
     response.headers["Access-Control-Max-Age"] = "86400"
     return response
@@ -747,6 +942,10 @@ def health():
 def parse_endpoint():
     if request.method == "OPTIONS":
         return ("", 204)
+    if not _authorized():
+        return jsonify(
+            {"ok": False, "error": "unauthorized", "url": "", "message": "missing or invalid token"}
+        ), 401
 
     client_ip = request.headers.get("X-Forwarded-For", request.remote_addr or "unknown")
     client_ip = client_ip.split(",")[0].strip()
@@ -776,6 +975,138 @@ def parse_endpoint():
         result.get("error", ""),
     )
     return jsonify(result)
+
+
+def _inbox_validate_url(raw) -> Tuple[str, str]:
+    """返回 (url, error_message)；url 为空且无错误表示非法。"""
+    url = str(raw or "").strip()
+    if not url:
+        return "", "url is required"
+    if len(url) > 2048:
+        return "", "url too long"
+    if urlparse(url).scheme not in ("http", "https") or not urlparse(url).hostname:
+        return "", "url must be http/https"
+    return url, ""
+
+
+def _inbox_parse_meta(payload: dict):
+    tags_raw = payload.get("tags")
+    if tags_raw is None:
+        tags_raw = []
+    if not isinstance(tags_raw, list):
+        return None, "tags must be a list"
+    tags: List[str] = []
+    for value in tags_raw:
+        name = str(value or "").strip()[:40]
+        if name and name not in tags:
+            tags.append(name)
+    note = str(payload.get("note") or "").strip()[:2000]
+    article_status = str(payload.get("status") or "inbox").strip().lower()
+    if article_status not in VALID_ARTICLE_STATUS:
+        return None, "status must be inbox|later|read"
+    return {"tags": tags, "note": note, "article_status": article_status}, ""
+
+
+@app.route("/api/inbox", methods=["GET", "POST", "OPTIONS"])
+def inbox_endpoint():
+    if request.method == "OPTIONS":
+        return ("", 204)
+    if not _authorized():
+        return _json_error(401, "unauthorized", "missing or invalid token")
+    if not _inbox_rate_ok():
+        return _json_error(429, "rate_limited", "rate limited")
+
+    if request.method == "GET":
+        return jsonify({"ok": True, "items": _inbox_list_pending()})
+
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return _json_error(400, "invalid_request", "invalid json body")
+    meta, meta_error = _inbox_parse_meta(payload)
+    if meta_error:
+        return _json_error(400, "invalid_request", meta_error)
+
+    urls = payload.get("urls")
+    if urls is not None:
+        if not isinstance(urls, list) or not urls:
+            return _json_error(400, "invalid_request", "urls must be a non-empty list")
+        if len(urls) > INBOX_BATCH_MAX:
+            return _json_error(400, "invalid_request", "urls max %d" % INBOX_BATCH_MAX)
+        results = []
+        for raw in urls:
+            url, url_error = _inbox_validate_url(raw)
+            if url_error:
+                results.append(
+                    {"url": str(raw or "")[:200], "ok": False, "id": None,
+                     "status": "failed", "error": "invalid_request"}
+                )
+                continue
+            try:
+                res, _created = _inbox_submit(
+                    url, meta["tags"], meta["note"], meta["article_status"]
+                )
+            except Exception as exc:
+                log.exception("inbox submit crashed url=%s", url)
+                res = {"ok": False, "id": None, "url": url, "status": "failed", "error": "parse_failed"}
+                log.info("inbox batch item err url=%s err=%s", url, str(exc)[:120])
+            results.append(
+                {"url": res.get("url", url), "ok": bool(res.get("ok")), "id": res.get("id"),
+                 "status": res.get("status"), "error": res.get("error", "")}
+            )
+        return jsonify({"ok": True, "results": results})
+
+    url, url_error = _inbox_validate_url(payload.get("url"))
+    if url_error:
+        return _json_error(400, "invalid_request", url_error)
+    try:
+        res, _created = _inbox_submit(url, meta["tags"], meta["note"], meta["article_status"])
+    except Exception as exc:
+        log.exception("inbox submit crashed url=%s", url)
+        return jsonify(
+            {"ok": False, "error": "parse_failed", "url": url, "message": str(exc)[:160]}
+        ), 200
+    log.info("inbox url=%s status=%s id=%s", url, res.get("status"), res.get("id"))
+    return jsonify(res)
+
+
+@app.route("/api/inbox/ack", methods=["POST", "OPTIONS"])
+def inbox_ack_endpoint():
+    if request.method == "OPTIONS":
+        return ("", 204)
+    if not _authorized():
+        return _json_error(401, "unauthorized", "missing or invalid token")
+    if not _inbox_rate_ok():
+        return _json_error(429, "rate_limited", "rate limited")
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return _json_error(400, "invalid_request", "invalid json body")
+    ids = payload.get("ids")
+    if not isinstance(ids, list) or not ids or len(ids) > 200:
+        return _json_error(400, "invalid_request", "ids must be a non-empty list (max 200)")
+    clean: List[int] = []
+    for value in ids:
+        if isinstance(value, bool):
+            return _json_error(400, "invalid_request", "ids must be integers")
+        try:
+            clean.append(int(value))
+        except (TypeError, ValueError):
+            return _json_error(400, "invalid_request", "ids must be integers")
+    acked = _inbox_ack(clean)
+    return jsonify({"ok": True, "acked": acked})
+
+
+@app.route("/api/inbox/<int:item_id>", methods=["GET", "OPTIONS"])
+def inbox_item_endpoint(item_id: int):
+    if request.method == "OPTIONS":
+        return ("", 204)
+    if not _authorized():
+        return _json_error(401, "unauthorized", "missing or invalid token")
+    if not _inbox_rate_ok():
+        return _json_error(429, "rate_limited", "rate limited")
+    item = _inbox_get(item_id)
+    if not item:
+        return _json_error(404, "not_found", "item not found")
+    return jsonify({"ok": True, "item": item})
 
 
 @app.route("/api/image", methods=["GET", "OPTIONS"])

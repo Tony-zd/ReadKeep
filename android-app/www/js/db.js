@@ -104,6 +104,16 @@ function makeMemoryBackend(){
     async setStatus(id,status){const a=articles.find(x=>String(x.id)===String(id));if(a){a.status=status;if(status==='read')a.read_at=new Date().toISOString();save()}},
     async tags(){return tags.slice()},
     async upsertTag(n){if(!tags.includes(n)){tags.push(n);save()}},
+    async tagArticle(articleId,names){
+      const a=articles.find(x=>String(x.id)===String(articleId));if(!a)return;
+      a.tags=a.tags||[];
+      (names||[]).forEach(raw=>{
+        const n=String(raw||'').trim();if(!n)return;
+        if(!tags.includes(n))tags.push(n);
+        if(!a.tags.includes(n))a.tags.push(n);
+      });
+      save();
+    },
     async deleteArticle(id){articles=articles.filter(x=>String(x.id)!==String(id));annotations=annotations.filter(x=>String(x.article_id)!==String(id));save()},
     async addArticle(a){a.id=a.id||Math.max(0,...articles.map(x=>x.id))+1;articles.unshift(a);save();return a.id},
     async search(q){
@@ -168,6 +178,7 @@ const API={
   async setStatus(id,status){if(!ready)return;return backend.setStatus(id,status)},
   async tags(){if(!ready)return[];return backend.tags()},
   async upsertTag(n){if(!ready)return;return backend.upsertTag(n)},
+  async tagArticle(id,names){if(!ready)return;return backend.tagArticle(id,names)},
   async deleteArticle(id){if(!ready)return;return backend.deleteArticle(id)},
   async addArticle(a){if(!ready)return null;return backend.addArticle(a)},
   async search(q){if(!ready)return[];return backend.search(q)},
@@ -240,6 +251,14 @@ function makeNativeBackend(plugin){
     },
     async tags(){return rows2arr(await db.query('SELECT name FROM tags ORDER BY name')).map(r=>r.name)},
     async upsertTag(n){await db.run('INSERT OR IGNORE INTO tags(name) VALUES(?)',[n])},
+    async tagArticle(articleId,names){
+      for(const raw of (names||[])){
+        const name=String(raw||'').trim();if(!name)continue;
+        await db.run('INSERT OR IGNORE INTO tags(name) VALUES(?)',[name]);
+        const row=rows2arr(await db.query('SELECT id FROM tags WHERE name=?',[name]))[0];
+        if(row)await db.run('INSERT OR IGNORE INTO article_tags(article_id,tag_id) VALUES(?,?)',[articleId,row.id]);
+      }
+    },
     async deleteArticle(id){await db.run('DELETE FROM articles WHERE id=?',[id])},
     async addArticle(a){
       const r=await db.run(

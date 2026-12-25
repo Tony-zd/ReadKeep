@@ -59,9 +59,10 @@ async function mockParse(url){
 
 async function remoteParse(url,service){
   const res=await fetch(service.replace(/\/$/,'')+'/api/parse',{
-    method:'POST',headers:{'Content-Type':'application/json'},
+    method:'POST',headers:authHeaders({'Content-Type':'application/json'}),
     body:JSON.stringify({url})
   });
+  if(res.status===401)throw new Error('未授权（token 不正确）');
   if(!res.ok)throw new Error('HTTP '+res.status);
   const data=await res.json();
   if(!data.ok||!data.article)return{ok:false,error:'blocked',url};
@@ -71,23 +72,61 @@ async function remoteParse(url,service){
 function serviceUrl(){
   return (localStorage.getItem('rk_service_url')||'http://161.33.136.63:3000').replace(/\/$/,'');
 }
+function serviceToken(){
+  return (localStorage.getItem('rk_service_token')||'').trim();
+}
+function authHeaders(extra){
+  const h=Object.assign({},extra||{});
+  const token=serviceToken();
+  if(token)h['Authorization']='Bearer '+token;
+  return h;
+}
+
+/* 拉取 agent 待收队列（parsed 未投递） */
+async function syncInbox(){
+  const service=serviceUrl();
+  const res=await fetch(service+'/api/inbox',{headers:authHeaders()});
+  if(res.status===401)throw new Error('未授权（token 不正确）');
+  if(!res.ok)throw new Error('HTTP '+res.status);
+  const data=await res.json();
+  if(!data.ok)throw new Error(data.message||data.error||'同步失败');
+  return data.items||[];
+}
+/* 落库成功后 ACK，服务端标记 delivered */
+async function ackInbox(ids){
+  if(!ids||!ids.length)return 0;
+  const service=serviceUrl();
+  const res=await fetch(service+'/api/inbox/ack',{
+    method:'POST',headers:authHeaders({'Content-Type':'application/json'}),
+    body:JSON.stringify({ids})
+  });
+  if(!res.ok)throw new Error('HTTP '+res.status);
+  const data=await res.json();
+  return data.acked||0;
+}
+
+async function parse(url){
+  const mode=(localStorage.getItem('rk_service_mode')||'remote');
+  const service=serviceUrl();
+  if(mode==='remote'&&service){
+    try{return await remoteParse(url,service)}catch(e){
+      return{ok:false,error:'network',url,message:String(e&&e.message||e)}
+    }
+  }
+  await new Promise(r=>setTimeout(r,600));
+  return mockParse(url);
+}
 
 window.ParseClient={
   serviceUrl,
+  serviceToken,
+  authHeaders,
   /* 微信图片走服务端代理，绕开 Referer 防盗链；已代理的地址原样返回 */
   imageProxy(url){
     return serviceUrl()+'/api/image?url='+encodeURIComponent(url);
   },
-  async parse(url){
-    const mode=(localStorage.getItem('rk_service_mode')||'remote');
-    const service=serviceUrl();
-    if(mode==='remote'&&service){
-      try{return await remoteParse(url,service)}catch(e){
-        return{ok:false,error:'network',url,message:String(e&&e.message||e)}
-      }
-    }
-    await new Promise(r=>setTimeout(r,600));
-    return mockParse(url);
-  }
+  parse,
+  syncInbox,
+  ackInbox
 };
 })();

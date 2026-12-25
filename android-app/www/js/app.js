@@ -19,11 +19,11 @@ const S={
   theme:localStorage.getItem('rk_theme')||'light',
   reader:false, rdId:null, rdPage:0, fs:18, lh:1.95, ls:0, pad:26, font:'serif',
   turnMode:localStorage.getItem('rk_turn_mode')||'page',
-  sheet:null, dialog:null, parse:null, history:(()=>{try{return JSON.parse(localStorage.getItem('rk_history'))||[]}catch(e){return[]}})(),
+  sheet:null, dialog:null, parse:null, syncing:false, history:(()=>{try{return JSON.parse(localStorage.getItem('rk_history'))||[]}catch(e){return[]}})(),
   toastTimer:null
 };
 const $=s=>document.querySelector(s);
-const APP_VERSION='1.0.11 (12)';
+const APP_VERSION='1.0.12 (13)';
 const view=$('#view');
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const reEsc=s=>String(s).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
@@ -78,6 +78,7 @@ async function viewShelf(){
   const cnt=st=>st===null?all.length:all.filter(a=>a.status===st).length;
   return `<div class="page">
     <div class="ph"><div><h2>书柜</h2><div class="sub">${all.length} 篇 · ${unread} 篇未读</div></div>
+      <button class="icobtn" data-act="sync-now" id="syncBtn" aria-label="同步 agent 推送" ${S.syncing?'disabled':''}>${icon('refresh')}</button>
       <button class="icobtn" data-act="add" aria-label="添加文章">${icon('plus')}</button></div>
     <button class="sbox static" data-act="search-open">${icon('search')}<span>搜索正文、标题、标注…</span></button>
     <div class="chips">${fs.map(([v,n])=>`<button class="chip ${S.filter===v?'on':''}" data-act="filter" data-v="${v||'all'}">${n}<em>${cnt(v)}</em></button>`).join('')}</div>
@@ -178,6 +179,68 @@ async function viewSettings(){
     </div></div>`;
 }
 
+/* ============ Agent 待收队列同步 ============ */
+function markSyncUi(){
+  const btn=$('#syncBtn');if(btn){btn.disabled=!!S.syncing;btn.classList.toggle('busy',!!S.syncing)}
+  document.querySelectorAll('[data-act="sync-now"]').forEach(b=>{b.disabled=!!S.syncing});
+}
+async function syncInbox({manual=false}={}){
+  if(S.syncing)return;
+  const mode=localStorage.getItem('rk_service_mode')||'remote';
+  if(mode!=='remote'){
+    if(manual)toast('当前为内置样例模式，无法同步');
+    return;
+  }
+  if(!window.ParseClient||typeof ParseClient.syncInbox!=='function'){
+    if(manual)toast('同步能力不可用');
+    return;
+  }
+  S.syncing=true;markSyncUi();
+  let added=0,skipped=0;const acked=[];
+  try{
+    const items=await ParseClient.syncInbox();
+    const existing=await DB.articles(null);
+    const known=new Set(existing.map(a=>String(a.url||'').trim()).filter(Boolean));
+    for(const item of (items||[])){
+      if(!item||item.id==null)continue;
+      const url=String(item.url||'').trim();
+      if(!url)continue;
+      acked.push(item.id);
+      if(known.has(url)){skipped++;continue}
+      const art=item.article||{};
+      const status=['inbox','later','read'].includes(item.article_status)?item.article_status:'inbox';
+      const newId=await DB.addArticle({
+        url,
+        title:art.title||item.title||'未命名文章',
+        author:art.author||'',site:art.site||'',domain:art.domain||'',
+        abs:art.abs||'',words:art.words||0,mins:art.mins||0,imgs:art.imgs||0,
+        status,created_at:item.created_at||new Date().toISOString(),
+        content_html:art.content_html||''
+      });
+      if(newId==null)continue;
+      known.add(url);
+      const tags=['agent'].concat(Array.isArray(item.tags)?item.tags:[]);
+      if(DB.tagArticle)await DB.tagArticle(newId,tags);
+      if(item.note&&String(item.note).trim()){
+        await DB.addAnnotation({article_id:newId,type:'note',color:'',quote:'',prefix:'',suffix:'',
+          para_index:-1,note:String(item.note).trim(),ts:new Date().toISOString()});
+      }
+      added++;
+    }
+    if(acked.length){
+      try{await ParseClient.ackInbox(acked)}catch(e){/* ACK 失败不阻塞：下次同步会重拉并由本地去重跳过 */}
+    }
+    localStorage.setItem('rk_last_sync',new Date().toISOString());
+    if(added>0)await renderView();
+    if(manual||added>0)toast(added>0?('已同步 '+added+' 篇'+(skipped?('，跳过 '+skipped+' 篇重复'):'')):'没有新文章');
+  }catch(e){
+    if(manual)toast('同步失败：'+(e&&e.message?e.message:e));
+  }finally{
+    S.syncing=false;markSyncUi();
+    if(S.sheet&&S.sheet.kind==='service')sheetService();
+  }
+}
+
 /* ============ 阅读器 ============ */
 const PAGE_GAP=36;
 const WECHAT_IMG_RE=/(^|\.)(qpic\.cn|qlogo\.cn)$/i;
@@ -187,7 +250,12 @@ function proxiedImgSrc(raw){
   if(!/^https?:\/\//i.test(s))return s;
   try{
     const u=new URL(s);
-    if(/\/api\/image$/i.test(u.pathname))return s;
+    if(/\/api\/image$/i.test(u.pathname)){
+      /* 图片代理地址跟随当前配置的解析服务，不写死 IP */
+      const svc=window.ParseClient&&window.ParseClient.serviceUrl?window.ParseClient.serviceUrl():'';
+      if(svc){try{const base=new URL(svc);if(base.origin!==u.origin)return base.origin+u.pathname+u.search}catch(e){}}
+      return s;
+    }
     if(WECHAT_IMG_RE.test(u.hostname)&&window.ParseClient&&window.ParseClient.imageProxy){
       return window.ParseClient.imageProxy(s);
     }
@@ -591,10 +659,16 @@ async function sheetManual(){
 function sheetService(){
   const mode=localStorage.getItem('rk_service_mode')||'remote';
   const url=localStorage.getItem('rk_service_url')||'http://161.33.136.63:3000';
+  const token=localStorage.getItem('rk_service_token')||'';
+  const last=localStorage.getItem('rk_last_sync')||'';
   $('#sheet').innerHTML=`<div class="grip"></div><h3>解析服务</h3><div class="lead">remote：甲骨文轻量解析服务（静态正文提取）；mock：内置样例数据。</div>
     <div class="seg" style="margin-bottom:12px">${[['mock','内置样例'],['remote','远端服务']].map(([v,n])=>`<button data-act="svc-mode" data-v="${v}" class="${mode===v?'on':''}">${n}</button>`).join('')}</div>
     <input class="field" id="svcUrl" value="${esc(url)}" placeholder="服务地址，如 http://161.33.136.63:3000">
-    <button class="btn primary block" data-act="svc-save">保存</button>`;
+    <input class="field" id="svcToken" value="${esc(token)}" placeholder="访问 token（服务端未配置可留空）" autocomplete="off">
+    <div class="lead" style="margin-top:-4px">上次同步：${last?fmtTime(last):'尚未同步'}</div>
+    <button class="btn primary block" data-act="svc-save">保存</button>
+    <div style="height:8px"></div>
+    <button class="btn block" data-act="sync-now" ${S.syncing?'disabled':''}>立即同步</button>`;
 }
 function sheetNewNote(){
   const quote=(S.sheet&&S.sheet.quote)||'';
@@ -885,9 +959,19 @@ $el.addEventListener('click',async e=>{
   if(act==='svc-save'){
     const mode=$('#sheet').querySelector('[data-act="svc-mode"].on').dataset.v;
     const url=($('#svcUrl')||{}).value?.trim();
+    const token=($('#svcToken')||{}).value?.trim()||'';
     localStorage.setItem('rk_service_mode',mode);
     if(url)localStorage.setItem('rk_service_url',url);
+    localStorage.setItem('rk_service_token',token);
     closeSheet();toast('解析服务已保存');return;
+  }
+  if(act==='sync-now'){
+    /* 设置弹层里点：先把输入框里的地址/token 落盘；书柜按钮点：直接用已保存配置 */
+    if($('#svcUrl'))localStorage.setItem('rk_service_url',$('#svcUrl').value.trim()||'http://161.33.136.63:3000');
+    if($('#svcToken'))localStorage.setItem('rk_service_token',$('#svcToken').value.trim());
+    if(S.sheet&&S.sheet.kind==='service')localStorage.setItem('rk_service_mode','remote');
+    await syncInbox({manual:true});
+    return;
   }
 });
 
@@ -1103,8 +1187,13 @@ function fatalScreen(step,err){
   try{
     await renderAll();
   }catch(e){fatalScreen('界面渲染',e);return}
+  /* 启动自动拉取 agent 推送（失败静默） */
+  syncInbox({manual:false});
   console.log('[ReadKeep] boot ok, mode='+DB.state());
 })();
+document.addEventListener('visibilitychange',()=>{
+  if(!document.hidden)syncInbox({manual:false});
+});
 /* 系统返回键：从最上层覆盖物开始逐级回退 */
 function handleBack(){
   if(S.dialog){S.dialog=null;renderDialog();return true}
@@ -1123,6 +1212,6 @@ window.APP={
   get S(){return S},
   get DB(){return window.DB},
   renderAll, renderView, openReader, closeReader, showHlMenu, applyHl, blocksOf, handleBack,
-  saveExportFile, sanitizeFileName, wireReaderImages, retryFigure
+  saveExportFile, sanitizeFileName, wireReaderImages, retryFigure, syncInbox
 };
 })();

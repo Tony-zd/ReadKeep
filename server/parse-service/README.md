@@ -1,6 +1,7 @@
 # ReadKeep Parse Service（方案一）
 
 轻量静态解析服务：`requests` 抓取 + `trafilatura` 提取正文，**不启动无头浏览器**，面向 512MiB 小内存机器。
+同时提供 Agent 开放接口：大模型 agent 可以把发现的最新资讯文章投稿到服务端待收队列，Android App 启动/刷新时拉取入本地书柜。
 
 ## 解析策略
 
@@ -10,47 +11,119 @@
 4. 正文统一转成有序 `<p>` + `<figure><img></figure>`；短正文/反爬页返回 `blocked`。
 5. 微信图片（`*.qpic.cn` / `*.qlogo.cn`）在 `content_html` 中自动改写为 `/api/image?url=...` 代理地址，绕开 Referer 防盗链。
 
-## API
+## API 总览
 
-`POST /api/parse`
+| 方法 | 路径 | 鉴权 | 说明 |
+|---|---|---|---|
+| GET | `/health` | 否 | 健康检查，返回服务版本 |
+| POST | `/api/parse` | 是 | 解析单篇文章（不入队） |
+| POST | `/api/inbox` | 是 | 投稿（单条 `{url}` 或批量 `{urls:[...]}`，批量 ≤10） |
+| GET | `/api/inbox` | 是 | 拉取待投递记录（`status=parsed`，含全文与元数据） |
+| GET | `/api/inbox/{id}` | 是 | 查询单条投稿状态 |
+| POST | `/api/inbox/ack` | 是 | `{"ids":[...]}` 确认已投递（幂等，标记 `delivered`） |
+| GET | `/api/image?url=` | 否 | 图片代理（公开，WebView `<img>` 直接加载） |
+
+完整契约见 [`openapi.yaml`](openapi.yaml)。
+
+### 鉴权
+
+- 服务端环境变量 `READKEEP_API_TOKEN` 配置后，`/api/parse`、`/api/inbox*` 必须带请求头：
+  `Authorization: Bearer <token>`；缺失/错误返回 HTTP 401 `{"ok":false,"error":"unauthorized"}`。
+- 未配置 `READKEEP_API_TOKEN` 时不校验（灰度阶段，便于先发 App 再开鉴权）。
+- `/api/image` 与 `/health` 始终公开。
+- 本地 systemd 中不要把 token 写进仓库文件；在服务器上单独给 `/etc/systemd/system/readkeep-parse.service` 加 `Environment=READKEEP_API_TOKEN=...`。
+
+### `POST /api/parse`
 
 ```json
 {"url": "https://sspai.com/post/xxxxx"}
 ```
 
-成功：
+成功返回 `{"ok": true, "article": {title, author, site, domain, abs, words, mins, imgs, content_html, url}}`；
+失败返回 `{"ok": false, "error": "blocked|network|unsupported", "url": "..."}`。
 
-```json
-{
-  "ok": true,
-  "article": {
-    "title": "...",
-    "author": "...",
-    "site": "...",
-    "domain": "sspai.com",
-    "abs": "...",
-    "words": 3240,
-    "mins": 8,
-    "imgs": 12,
-    "content_html": "<p>...</p>",
-    "url": "https://..."
-  }
-}
+### Agent 接入（投稿 → App 拉取）
+
+**1. 投稿**：`POST /api/inbox`
+
+```bash
+curl -sS -X POST http://161.33.136.63:3000/api/inbox \
+  -H 'Content-Type: application/json' \
+  -H 'Authorization: Bearer <token>' \
+  -d '{"url":"https://sspai.com/post/120954","tags":["AI"],"note":"agent 为什么选它","status":"inbox"}'
 ```
 
-失败：`{"ok": false, "error": "blocked|network|unsupported", "url": "..."}`
+- 字段：`url` 必填；`tags`（字符串数组）、`note`（≤2000 字）、`status`（`inbox|later|read`，默认 `inbox`）可选。
+- 服务端**同步解析**（复用解析流水线）后入队：
+  - 成功：`{"ok":true,"id":12,"url":"...","status":"parsed","article":{...}}`
+  - 解析失败：HTTP 200 `{"ok":false,"id":13,"url":"...","status":"failed","error":"blocked"}`
+  - 重复 URL：HTTP 200 `{"ok":true,"id":12,"url":"...","status":"duplicate"}`（返回原记录 id，不重复解析）
+- 批量：`{"urls":["...","..."],"tags":[...],"note":"...","status":"inbox"}`（≤10 条，超出 400）
 
-健康检查：`GET /health`
+```json
+{"ok": true, "results": [
+  {"url": "https://...", "ok": true, "id": 14, "status": "parsed", "error": ""},
+  {"url": "https://...", "ok": false, "id": 15, "status": "failed", "error": "blocked"}
+]}
+```
+
+**2. App 拉取**：`GET /api/inbox`（Bearer token）
+
+```json
+{"ok": true, "items": [
+  {"id": 12, "url": "https://...", "status": "parsed", "title": "...", "tags": ["AI"],
+   "note": "...", "article_status": "inbox", "created_at": "2026-12-25T04:00:00Z",
+   "error": "", "article": { ...与服务端解析结果一致... }}
+]}
+```
+
+**3. App 落库后确认**：`POST /api/inbox/ack`
+
+```json
+{"ids": [12, 13]}
+```
+返回 `{"ok": true, "acked": 2}`；未知/已确认 id 被忽略（幂等）。App 写入本地 SQLite 成功（或本地已存在同 URL 而跳过）后才 ACK；
+`delivered` 记录保留 30 天，在每次写队列/ACK 时顺带清理。
+
+**4. 状态查询**：`GET /api/inbox/{id}` → `{"ok":true,"item":{...}}`，不存在返回 404 `{"ok":false,"error":"not_found"}`。
+
+**5. 错误体与错误码**
+
+```json
+{"ok": false, "error": "invalid_request|unauthorized|rate_limited|parse_failed|duplicate|unsupported|not_found", "message": "..."}
+```
+
+HTTP 状态：参数错 400、token 错 401、限流 429、记录不存在 404；解析失败为 200 + `status:"failed"`。
+
+**6. 示例脚本**（标准库，读 RSS 最新条目批量投稿；仅演示，不含定时任务）：
+
+```bash
+READKEEP_TOKEN=<token> python examples/agent_push_example.py \
+  --feed https://example.com/feed.xml --limit 3 --tag AI --note "今日 AI 要闻"
+```
 
 ### 图片代理
 
 `GET /api/image?url=<urlencoded>`
 
-- 服务端带来源站点 Referer（微信图片为 `https://mp.weixin.qq.com/`）抓取图片并返回字节。
-- 仅接受 `image/png|jpeg|webp|gif|avif|bmp`，单张上限 8MiB，响应 `Cache-Control: public, max-age=604800, immutable`。
+- 服务端带来源站点 Referer（微信图片为 `https://mp.weixin.qq.com/`）抓取图片并返回字节；**公开接口**。
+- 仅接受 `image/png|jpeg|webp|gif|avif|bmp`，单张上限 12MiB（超限返回 413，不截断损坏图片），响应 `Cache-Control: public, max-age=604800, immutable`。
 - 磁盘缓存目录 `READKEEP_IMAGE_CACHE`（默认 `/opt/readkeep-parse/cache/images`），上限 `READKEEP_IMAGE_CACHE_MAX`（默认 300MiB），超限按最旧文件清理到 80%。
 - 图片请求独立限流：默认每 IP 每分钟 300 次（`READKEEP_IMAGE_RATE_LIMIT`）。
 - 代理基地址由 `READKEEP_PUBLIC_BASE` 决定（默认 `http://161.33.136.63:3000`）。
+
+### 环境变量
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `READKEEP_API_TOKEN` | 空（不校验） | `/api/parse`、`/api/inbox*` 的 Bearer token |
+| `READKEEP_INBOX_DB` | `/opt/readkeep-parse/data/inbox.db` | 待收队列 SQLite 路径 |
+| `READKEEP_RATE_LIMIT` | `30` | `/api/parse` 每 IP 每分钟次数 |
+| `READKEEP_INBOX_RATE_LIMIT` | `30` | `/api/inbox*` 每 IP 每分钟次数 |
+| `READKEEP_IMAGE_RATE_LIMIT` | `300` | `/api/image` 每 IP 每分钟次数 |
+| `READKEEP_IMAGE_CACHE` | `/opt/readkeep-parse/cache/images` | 图片缓存目录 |
+| `READKEEP_IMAGE_CACHE_MAX` | 300MiB | 图片缓存上限 |
+| `READKEEP_PUBLIC_BASE` | `http://161.33.136.63:3000` | 图片代理地址基址 |
 
 ## 本地运行
 
@@ -61,12 +134,22 @@ pip install -r requirements.txt
 python app.py
 ```
 
+## 测试
+
+```bash
+# 待收队列接口自测（标准库 unittest + Flask test_client，不访问外网）
+python -m unittest discover -s tests -v
+```
+
+覆盖：401 鉴权、OPTIONS 预检与 CORS、投稿成功/重复/解析失败、批量部分失败与超限、非法参数、拉取、ACK 幂等、30 天清理、限流。
+
 ## 服务器部署（Oracle Linux 9）
 
 ```bash
 useradd -r -s /sbin/nologin readkeep || true
-mkdir -p /opt/readkeep-parse
-cp app.py requirements.txt /opt/readkeep-parse/
+mkdir -p /opt/readkeep-parse/data /opt/readkeep-parse/cache/images
+cp app.py requirements.txt openapi.yaml /opt/readkeep-parse/
+cp -r tests examples /opt/readkeep-parse/
 cd /opt/readkeep-parse
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
@@ -78,19 +161,22 @@ firewall-cmd --permanent --add-port=3000/tcp
 firewall-cmd --reload
 ```
 
+gunicorn 配置：`--worker-class gthread --threads 4 --worker-connections 100 --timeout 300 --graceful-timeout 30 --max-requests 200`（慢速传输大图不会被 timeout 误杀）。
+
 ## 安全约束
 
 - 仅允许 http/https 公网地址，逐跳校验重定向，阻止内网/回环/链路本地地址（SSRF）。
 - 单次响应上限 5MiB（微信长文 HTML 约 4MiB），请求超时 8s/20s，最多 5 次重定向。
-- 简单内存限流：解析默认每 IP 每分钟 30 次（`READKEEP_RATE_LIMIT`），图片代理 300 次（`READKEEP_IMAGE_RATE_LIMIT`）。
-- 图片代理复用同一套 SSRF 校验，并限制为图片类型与 8MiB 上限，不可作为通用代理滥用。
-- systemd `MemoryHigh=120M` / `MemoryMax=180M`，1 worker + 1 thread，避免拖垮 512MiB 实例。
+- 简单内存限流：解析默认每 IP 每分钟 30 次（`READKEEP_RATE_LIMIT`），待收队列 30 次（`READKEEP_INBOX_RATE_LIMIT`），图片代理 300 次（`READKEEP_IMAGE_RATE_LIMIT`）。
+- 图片代理复用同一套 SSRF 校验，限制为图片类型与 12MiB 上限，不可作为通用代理滥用。
+- systemd `MemoryHigh=160M` / `MemoryMax=220M`，1 worker + gthread 4 threads，避免拖垮 512MiB 实例。
 
 ## 已知限制
 
 - 反爬页（如 36氪安全检测页）返回 `blocked`，不会假成功；需要浏览器兜底时再升级规格并接 Patchright。
 - 知乎专栏当前返回 `blocked`（反爬）。
 - `content_html` 支持 `<p>` 文本与 `<figure class="rd-fig"><img ...></figure>` 图片块；微信图片走服务端代理并落盘缓存，其他站点图片仍为远程 URL，不保证离线可见。
+- 待收队列为单机 SQLite，不提供多设备并发消费的租约/锁（个人单设备使用）。
 
 ## 实测覆盖（2026-12-20）
 
