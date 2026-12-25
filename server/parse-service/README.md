@@ -102,6 +102,19 @@ READKEEP_TOKEN=<token> python examples/agent_push_example.py \
   --feed https://example.com/feed.xml --limit 3 --tag AI --note "今日 AI 要闻"
 ```
 
+**7. 定时投稿脚本**（`examples/agent_news_digest.py`，可重复执行，配合 WorkBuddy 定时任务）：
+
+```bash
+# 同目录 .agent.env 放 READKEEP_URL / READKEEP_TOKEN（已 gitignore），脚本自动读取
+python examples/agent_news_digest.py --limit 3 --per-feed 5 --since-hours 48 --tag 资讯
+python examples/agent_news_digest.py --limit 2 --dry-run      # 只看筛选结果不投稿
+python examples/agent_news_digest.py --list-feeds             # 查看内置 RSS 源
+```
+
+- 内置源：少数派、InfoQ 中文、Solidot、36氪、虎嗅；单源失败自动跳过。
+- 筛选：最近 `--since-hours` 小时 + 可选 `--keyword`（标题任一命中）+ 本地状态去重（`~/.readkeep_agent_state.json`，保留最近 500 条）。
+- 批量 ≤10 条/批调用 `POST /api/inbox`，`parsed`/`duplicate` 写入状态文件避免重复投稿，`failed` 不写入以便下次重试。
+
 ### 图片代理
 
 `GET /api/image?url=<urlencoded>`
