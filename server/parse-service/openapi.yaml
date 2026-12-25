@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: ReadKeep Parse & Inbox API
-  version: 0.4.0
+  version: 0.4.1
   description: |
     ReadKeep 轻量解析服务与 Agent 投稿接口。
 
@@ -9,8 +9,8 @@ info:
     必须带 `Authorization: Bearer <token>`；`/api/image` 与 `/health` 保持公开。
     未配置 token 时不校验（灰度阶段）。
 servers:
-  - url: http://161.33.136.63:3000
-    description: 个人 Oracle 实例
+  - url: https://161.33.136.63.sslip.io
+    description: 个人 Oracle 实例（Caddy HTTPS；3000 仅做 HTTP 跳转）
 security:
   - bearerAuth: []
 paths:

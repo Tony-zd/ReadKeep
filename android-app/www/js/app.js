@@ -23,7 +23,7 @@ const S={
   toastTimer:null
 };
 const $=s=>document.querySelector(s);
-const APP_VERSION='1.0.12 (13)';
+const APP_VERSION='1.0.13 (14)';
 const view=$('#view');
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const reEsc=s=>String(s).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
@@ -159,7 +159,7 @@ function fmtTime(iso){
 async function viewSettings(){
   const stats=await DB.stats();
   const svcMode=localStorage.getItem('rk_service_mode')||'remote';
-  const svcUrl=localStorage.getItem('rk_service_url')||'http://161.33.136.63:3000';
+  const svcUrl=localStorage.getItem('rk_service_url')||'https://161.33.136.63.sslip.io';
   return `<div class="page"><div class="ph"><div><h2>设置</h2><div class="sub">仅本机数据 · 无账号</div></div></div>
     <div class="sec-t">阅读偏好</div><div class="setgroup">
       <div class="setrow"><div class="lbl">默认字号<small>阅读器初始值</small></div><div class="stepper"><button data-act="set-fs" data-v="-1">−</button><b>${S.fs}</b><button data-act="set-fs" data-v="1">+</button></div></div>
@@ -658,7 +658,7 @@ async function sheetManual(){
 }
 function sheetService(){
   const mode=localStorage.getItem('rk_service_mode')||'remote';
-  const url=localStorage.getItem('rk_service_url')||'http://161.33.136.63:3000';
+  const url=localStorage.getItem('rk_service_url')||'https://161.33.136.63.sslip.io';
   const token=localStorage.getItem('rk_service_token')||'';
   const last=localStorage.getItem('rk_last_sync')||'';
   $('#sheet').innerHTML=`<div class="grip"></div><h3>解析服务</h3><div class="lead">remote：甲骨文轻量解析服务（静态正文提取）；mock：内置样例数据。</div>
@@ -967,7 +967,7 @@ $el.addEventListener('click',async e=>{
   }
   if(act==='sync-now'){
     /* 设置弹层里点：先把输入框里的地址/token 落盘；书柜按钮点：直接用已保存配置 */
-    if($('#svcUrl'))localStorage.setItem('rk_service_url',$('#svcUrl').value.trim()||'http://161.33.136.63:3000');
+    if($('#svcUrl'))localStorage.setItem('rk_service_url',$('#svcUrl').value.trim()||'https://161.33.136.63.sslip.io');
     if($('#svcToken'))localStorage.setItem('rk_service_token',$('#svcToken').value.trim());
     if(S.sheet&&S.sheet.kind==='service')localStorage.setItem('rk_service_mode','remote');
     await syncInbox({manual:true});
@@ -1182,6 +1182,11 @@ function fatalScreen(step,err){
 }
 (async function boot(){
   try{
+    /* 兼容升级：旧版默认/已保存的 HTTP 地址一次性迁移到 HTTPS */
+    const storedUrl=localStorage.getItem('rk_service_url');
+    if(!storedUrl||storedUrl.trim()==='http://161.33.136.63:3000'){
+      localStorage.setItem('rk_service_url','https://161.33.136.63.sslip.io');
+    }
     await DB.init();
   }catch(e){fatalScreen('数据层初始化',e);return}
   try{

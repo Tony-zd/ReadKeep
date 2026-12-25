@@ -10,7 +10,7 @@ Group=readkeep
 WorkingDirectory=/opt/readkeep-parse
 Environment=PYTHONUNBUFFERED=1
 Environment=READKEEP_RATE_LIMIT=30
-ExecStart=/opt/readkeep-parse/.venv/bin/gunicorn --workers 1 --worker-class gthread --threads 4 --worker-connections 100 --timeout 300 --graceful-timeout 30 --max-requests 200 --max-requests-jitter 20 --bind 0.0.0.0:3000 --limit-request-line 4096 --access-logfile - --error-logfile - app:app
+ExecStart=/opt/readkeep-parse/.venv/bin/gunicorn --workers 1 --worker-class gthread --threads 4 --worker-connections 100 --timeout 300 --graceful-timeout 30 --max-requests 200 --max-requests-jitter 20 --bind 127.0.0.1:3001 --limit-request-line 4096 --access-logfile - --error-logfile - app:app
 Restart=on-failure
 RestartSec=3
 MemoryHigh=160M

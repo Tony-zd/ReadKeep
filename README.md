@@ -35,6 +35,12 @@ docs/                        需求基线、ADR、交互设计稿
 .github/  packages/  apps/   Karakeep 上游代码与文档（ReadKeep 的 fork 基础）
 ```
 
+项目规划：
+
+- [需求基线](docs/需求基线.md)
+- [架构决策记录](docs/adr/)
+- [下一阶段优化技术方案](docs/优化技术方案.md)：公网安全、完整备份、自托管部署、异步解析、图片离线、MCP 与多端同步的分阶段实施路线。
+
 ## 构建 Android
 
 ```bash

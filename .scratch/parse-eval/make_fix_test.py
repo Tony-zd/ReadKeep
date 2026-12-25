@@ -27,7 +27,7 @@ assert "new ActionMode()" in webview_java and "getMenu() { return menu; }" in we
 assert "com.readkeep.app.ReaderWebView" in layout, "Capacitor 布局未替换为 ReaderWebView"
 appjs = (www / "js" / "app.js").read_text(encoding="utf-8")
 gradle = (root / "android-app" / "android" / "app" / "build.gradle").read_text(encoding="utf-8")
-assert "APP_VERSION='1.0.12 (13)'" in appjs, "应用内版本号未更新"
+assert "APP_VERSION='1.0.13 (14)'" in appjs, "应用内版本号未更新"
 assert "syncInbox" in appjs and "markSyncUi" in appjs and "rk_last_sync" in appjs, "App 端同步逻辑未实现"
 assert "tagArticle" in appjs and "tagArticle" in (www / "js" / "db.js").read_text(encoding="utf-8"), "同步标签落库未实现"
 _parsejs=(www / "js" / "parse.js").read_text(encoding="utf-8")
@@ -40,7 +40,7 @@ service=(root/"server"/"parse-service"/"readkeep-parse.service").read_text(encod
 assert "--timeout 300" in service and "--worker-class gthread" in service, "gunicorn 长传输超时未修复"
 assert 'loading="lazy"' not in appjs, "图片懒加载已移除，避免真机 WebView 不触发"
 manifest=(root/"android-app"/"android"/"app"/"src"/"main"/"AndroidManifest.xml").read_text(encoding="utf-8")
-assert 'usesCleartextTraffic="true"' in manifest, "Manifest 未允许明文流量"
+assert 'usesCleartextTraffic="false"' in manifest and 'tools:replace="android:usesCleartextTraffic"' in manifest, "Manifest 未禁止明文流量"
 assert ".rd-fig.broken::after" in (www/"css"/"app.css").read_text(encoding="utf-8"), "图片失败占位样式未实现"
 assert "saveFile" in java and "MediaStore.Downloads" in java and "RELATIVE_PATH" in java, "MainActivity 未实现导出落盘"
 assert "saveExportFile" in appjs and "b64encodeUtf8" in appjs and "showInfo" in appjs, "Web 层导出落盘/提示未实现"
@@ -52,7 +52,7 @@ assert "note-cancel" in appjs, "批注缺少取消入口"
 assert "rect.width*0.35" in appjs and "rect.width*0.65" in appjs, "未实现左右分块点击翻页"
 assert "touchstart',armSelectionSuppression" in appjs, "未在 touchstart 预置位抑制标志"
 assert "contextmenu" in appjs and "e.preventDefault()" in appjs, "未加 contextmenu 辅助拦截"
-assert "http://161.33.136.63:3000" in appjs, "应用内未切到远端解析默认地址"
+assert "https://161.33.136.63.sslip.io" in appjs, "应用内未切到 HTTPS 默认地址"
 assert "turnMode:localStorage.getItem('rk_turn_mode')||'page'" in appjs, "未增加阅读方式配置"
 assert "ty-turnMode" in appjs and "set-turn" in appjs, "阅读方式配置入口缺失"
 assert "blocksOf(a)" in appjs and "rd-fig" in appjs, "阅读器未支持图文块"
@@ -60,8 +60,8 @@ assert "function layoutPages()" in appjs and "applyPageTransform" in appjs and "
 assert "reader-type-close" in appjs and "setTypePanel" in appjs, "排版面板收放未实现"
 assert "tapzone" not in (www / "index.html").read_text(encoding="utf-8"), "隐形翻页热区未移除"
 parsejs = (www / "js" / "parse.js").read_text(encoding="utf-8")
-assert "rk_service_mode')||'remote'" in parsejs and "http://161.33.136.63:3000" in parsejs, "ParseClient 默认远端配置未更新"
-assert "versionCode 13" in gradle and 'versionName "1.0.12"' in gradle, "APK 版本号未升级"
+assert "https://161.33.136.63.sslip.io" in parsejs and "LEGACY_SERVICE" in parsejs, "ParseClient 默认 HTTPS/旧地址迁移未更新"
+assert "versionCode 14" in gradle and 'versionName "1.0.13"' in gradle, "APK 版本号未升级"
 assert "proxiedImgSrc" in appjs and "WECHAT_IMG_RE" in appjs, "微信图片代理重写未实现"
 assert "base.origin+u.pathname+u.search" in appjs, "图片代理 host 未按服务地址重写"
 parsejs = (www / "js" / "parse.js").read_text(encoding="utf-8")
@@ -172,10 +172,10 @@ const out=[];const ok=(n,c)=>out.push((c?'PASS':'FAIL')+' '+n);
     }
     const blk=APP.blocksOf({content_html:'<p>正文一</p><figure><img src="https://example.com/a.jpg"></figure><p>正文二</p>'});
     ok('image block parsed in order', blk.length===3 && blk[1].type==='img' && blk[2].pi===1);
-    const wblk=APP.blocksOf({content_html:'<p>微信图</p><figure><img src="https://mmbiz.qpic.cn/mmbiz_png/abc/640?wx_fmt=png"></figure><figure><img src="https://example.com/b.jpg"></figure><figure><img src="http://161.33.136.63:3000/api/image?url=https%3A%2F%2Fmmbiz.qpic.cn%2Fx"></figure>'});
-    ok('wechat image rewritten to proxy', wblk[1].type==='img' && wblk[1].src.startsWith('http://161.33.136.63:3000/api/image?url=') && wblk[1].src.includes(encodeURIComponent('https://mmbiz.qpic.cn/mmbiz_png/abc/640?wx_fmt=png')));
+    const wblk=APP.blocksOf({content_html:'<p>微信图</p><figure><img src="https://mmbiz.qpic.cn/mmbiz_png/abc/640?wx_fmt=png"></figure><figure><img src="https://example.com/b.jpg"></figure><figure><img src="https://161.33.136.63.sslip.io/api/image?url=https%3A%2F%2Fmmbiz.qpic.cn%2Fx"></figure>'});
+    ok('wechat image rewritten to proxy', wblk[1].type==='img' && wblk[1].src.startsWith('https://161.33.136.63.sslip.io/api/image?url=') && wblk[1].src.includes(encodeURIComponent('https://mmbiz.qpic.cn/mmbiz_png/abc/640?wx_fmt=png')));
     ok('normal image untouched', wblk[2].type==='img' && wblk[2].src==='https://example.com/b.jpg');
-    ok('proxied image not double-wrapped', wblk[3].type==='img' && wblk[3].src==='http://161.33.136.63:3000/api/image?url=https%3A%2F%2Fmmbiz.qpic.cn%2Fx');
+    ok('proxied image not double-wrapped', wblk[3].type==='img' && wblk[3].src==='https://161.33.136.63.sslip.io/api/image?url=https%3A%2F%2Fmmbiz.qpic.cn%2Fx');
     q('[data-act="reader-type"]').click(); await sleep(60);
     ok('type panel opens', !q('#typePanel').hidden);
     q('[data-act="reader-type"]').click(); await sleep(60);

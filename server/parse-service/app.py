@@ -41,7 +41,7 @@ logging.basicConfig(
 )
 log = logging.getLogger("readkeep.parse")
 
-APP_VERSION = "0.4.0"
+APP_VERSION = "0.4.1"
 MAX_BODY_BYTES = 8 * 1024
 MAX_HTML_BYTES = 5 * 1024 * 1024
 FETCH_TIMEOUT = (8, 20)
@@ -72,7 +72,7 @@ IMAGE_TIMEOUT = (8, 20)
 MAX_IMAGE_REDIRECTS = 3
 IMAGE_RATE_LIMIT_PER_MINUTE = int(os.environ.get("READKEEP_IMAGE_RATE_LIMIT", "300"))
 PUBLIC_BASE = (
-    os.environ.get("READKEEP_PUBLIC_BASE") or "http://161.33.136.63:3000"
+    os.environ.get("READKEEP_PUBLIC_BASE") or "https://161.33.136.63.sslip.io"
 ).rstrip("/")
 
 IMAGE_TYPES = {
