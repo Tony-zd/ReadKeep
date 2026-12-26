@@ -27,7 +27,7 @@ assert "new ActionMode()" in webview_java and "getMenu() { return menu; }" in we
 assert "com.readkeep.app.ReaderWebView" in layout, "Capacitor 布局未替换为 ReaderWebView"
 appjs = (www / "js" / "app.js").read_text(encoding="utf-8")
 gradle = (root / "android-app" / "android" / "app" / "build.gradle").read_text(encoding="utf-8")
-assert "APP_VERSION='1.0.14 (15)'" in appjs, "应用内版本号未更新"
+assert "APP_VERSION='1.0.15 (16)'" in appjs, "应用内版本号未更新"
 assert "syncInbox" in appjs and "markSyncUi" in appjs and "rk_last_sync" in appjs, "App 端同步逻辑未实现"
 assert "tagArticle" in appjs and "tagArticle" in (www / "js" / "db.js").read_text(encoding="utf-8"), "同步标签落库未实现"
 _parsejs=(www / "js" / "parse.js").read_text(encoding="utf-8")
@@ -35,6 +35,10 @@ assert "syncInbox" in _parsejs and "ackInbox" in _parsejs and "rk_service_token"
 assert "Authorization" in _parsejs and "Bearer" in _parsejs, "token 请求头未实现"
 assert "wireReaderImages" in appjs and "queueFigureFetch" in appjs and "retryFigure" in appjs, "图片加载兜底/占位重试未实现"
 assert "IntersectionObserver" in appjs and 'data-src="${esc(b.src)}"' in appjs, "阅读器图片懒加载未实现"
+assert "filter:'inbox'" in appjs, "首页默认未进入收件箱"
+assert "function selectionSegments" in appjs and "split('\\n')" in appjs, "跨段落标注未实现"
+assert "sec-row" in (www/"css"/"app.css").read_text(encoding="utf-8") and "sync-link" in appjs, "同步按钮样式/布局未更新"
+assert "Agent 投稿只入库正文、标签与状态，不生成批注" in appjs, "Agent 同步仍在写批注"
 assert "fetch(src,{mode:'cors',signal:ctrl.signal})" in appjs, "图片 fetch 兜底未实现"
 assert "AbortController" in appjs and "RD_IMG_CONCURRENCY" in appjs, "图片并发队列/超时未实现"
 service=(root/"server"/"parse-service"/"readkeep-parse.service").read_text(encoding="utf-8")
@@ -62,7 +66,7 @@ assert "reader-type-close" in appjs and "setTypePanel" in appjs, "排版面板�
 assert "tapzone" not in (www / "index.html").read_text(encoding="utf-8"), "隐形翻页热区未移除"
 parsejs = (www / "js" / "parse.js").read_text(encoding="utf-8")
 assert "https://161.33.136.63.sslip.io" in parsejs and "LEGACY_SERVICE" in parsejs, "ParseClient 默认 HTTPS/旧地址迁移未更新"
-assert "versionCode 15" in gradle and 'versionName "1.0.14"' in gradle, "APK 版本号未升级"
+assert "versionCode 16" in gradle and 'versionName "1.0.15"' in gradle, "APK 版本号未升级"
 assert "proxiedImgSrc" in appjs and "WECHAT_IMG_RE" in appjs, "微信图片代理重写未实现"
 assert "base.origin+u.pathname+u.search" in appjs, "图片代理 host 未按服务地址重写"
 parsejs = (www / "js" / "parse.js").read_text(encoding="utf-8")
@@ -82,6 +86,8 @@ const out=[];const ok=(n,c)=>out.push((c?'PASS':'FAIL')+' '+n);
   try{
     for(let i=0;i<40 && !(q('#view')&&q('#view').children.length);i++) await sleep(100);
     APP.S.turnMode='page';
+    ok('shelf defaults to inbox', APP.S.filter==='inbox' && !!q('.chip[data-act="filter"][data-v="inbox"].on'));
+    ok('sync button not in header', !!q('#syncBtn') && !q('.ph #syncBtn'));
     // 打开阅读器
     q('#tabbar [data-tab="shelf"]').click(); await sleep(100);
     q('#view .acard').click(); await sleep(200);
@@ -145,6 +151,33 @@ const out=[];const ok=(n,c)=>out.push((c?'PASS':'FAIL')+' '+n);
         ok('note cancel clears pending', !APP.S._pendingHl && !q('#newNoteText'));
       }else{
         ok('second paragraph exists for note cancel', false);
+      }
+      // 跨段落标注：选区从上一段尾部跨到下一段开头
+      const plain=qa('#rdArt p[data-p]').filter(x=>!x.querySelector('mark') && x.firstChild && x.firstChild.nodeType===3);
+      const pair=plain.find((x,i)=>plain[i+1] && +plain[i+1].dataset.p===+x.dataset.p+1 && x.textContent.length>8 && plain[i+1].textContent.length>8);
+      if(pair){
+        const next=plain[plain.indexOf(pair)+1];
+        const r3=document.createRange();
+        r3.setStart(pair.firstChild, pair.textContent.length-6);
+        r3.setEnd(next.firstChild, 5);
+        const s3=window.getSelection();s3.removeAllRanges();s3.addRange(r3);
+        q('#hlmenu').hidden=true;document.dispatchEvent(new Event('selectionchange'));await sleep(120);
+        ok('cross-paragraph menu opens', !q('#hlmenu').hidden);
+        q('#hlmenu [data-c="green"]').click(); await sleep(360);
+        const pA=pair.dataset.p,pB=next.dataset.p;
+        ok('cross mark part A', !!q(`#rdArt p[data-p="${pA}"] mark.hl.green`));
+        ok('cross mark part B', !!q(`#rdArt p[data-p="${pB}"] mark.hl.green`));
+        const crossAnns=await APP.DB.annotationsByArticle(APP.S.rdId);
+        const ca=crossAnns.find(x=>x.color==='green'&&String(x.quote||'').includes('\n'));
+        ok('cross annotation multiline persisted', !!ca && +ca.para_index===+pA);
+        if(ca){
+          q(`#rdArt p[data-p="${pB}"] mark.hl.green`).click(); await sleep(160);
+          ok('cross mark opens remove menu', !q('#hlmenu').hidden && !!q('#hlmenu [data-act="hl-remove"]'));
+          q('#hlmenu [data-act="hl-remove"]').click(); await sleep(360);
+          ok('cross mark removed from both paragraphs', !q(`#rdArt p[data-p="${pA}"] mark.hl.green`) && !q(`#rdArt p[data-p="${pB}"] mark.hl.green`));
+        }
+      }else{
+        ok('two adjacent plain paragraphs for cross test', false);
       }
     }else{
       ok('reader paragraph exists', false);
@@ -270,7 +303,7 @@ const out=[];const ok=(n,c)=>out.push((c?'PASS':'FAIL')+' '+n);
     ok('sync adds remote article', !!agentArt && artsAfter.length===countBefore+1);
     ok('sync applies status and tags', !!agentArt && agentArt.status==='later' && (agentArt.tags||[]).includes('agent') && (agentArt.tags||[]).includes('AI'));
     const syncAnns=agentArt?await APP.DB.annotationsByArticle(agentArt.id):[];
-    ok('sync saves agent note', syncAnns.some(x=>x.type==='note'&&x.note==='agent 笔记'&&x.para_index===-1));
+    ok('sync skips agent note annotation', !syncAnns.some(x=>x.type==='note'||x.note==='agent 笔记'));
     ok('sync acks all fetched ids', syncAck.includes(101)&&syncAck.includes(102)&&syncAck.includes(103));
     ok('sync dedupes batch and local urls', artsAfter.filter(a=>a.url==='https://example.com/agent-1').length===1 && artsAfter.filter(a=>a.url==='https://sspai.com/post/89566').length===1);
     ok('sync records last time', !!localStorage.getItem('rk_last_sync'));
