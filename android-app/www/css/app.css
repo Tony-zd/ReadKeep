@@ -62,6 +62,15 @@ body{
 .chip:active{opacity:.6}
 .chip em{font-style:normal;opacity:.65;font-size:11px}
 .sec-t{font-size:11px;color:var(--ink2);letter-spacing:.12em;margin:18px 0 8px}
+.sec-row{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.sync-link{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);background:var(--card);
+  color:var(--ink2);border-radius:999px;padding:5px 11px;font-size:11px;letter-spacing:.03em;
+  font-family:var(--sans);cursor:pointer}
+.sync-link .i{width:14px;height:14px}
+.sync-link:active{opacity:.6}
+.sync-link:disabled{opacity:.55}
+.sync-link.busy .i{animation:rk-spin .9s linear infinite}
+@keyframes rk-spin{to{transform:rotate(360deg)}}
 
 /* ===== 文章卡片 ===== */
 .acard{position:relative;background:var(--card);border:1px solid var(--line);border-radius:12px;

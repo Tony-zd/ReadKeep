@@ -15,7 +15,7 @@ window.addEventListener('error',function(e){
 
 /* ============ 状态 ============ */
 const S={
-  tab:'shelf', filter:null, tag:null, q:'', scope:'all', notesTab:'highlight',
+  tab:'shelf', filter:'inbox', tag:null, q:'', scope:'all', notesTab:'highlight',
   theme:localStorage.getItem('rk_theme')||'light',
   reader:false, rdId:null, rdPage:0, fs:18, lh:1.95, ls:0, pad:26, font:'serif',
   turnMode:localStorage.getItem('rk_turn_mode')||'page',
@@ -23,7 +23,7 @@ const S={
   toastTimer:null
 };
 const $=s=>document.querySelector(s);
-const APP_VERSION='1.0.14 (15)';
+const APP_VERSION='1.0.15 (16)';
 const view=$('#view');
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const reEsc=s=>String(s).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
@@ -78,12 +78,13 @@ async function viewShelf(){
   const cnt=st=>st===null?all.length:all.filter(a=>a.status===st).length;
   return `<div class="page">
     <div class="ph"><div><h2>书柜</h2><div class="sub">${all.length} 篇 · ${unread} 篇未读</div></div>
-      <button class="icobtn" data-act="sync-now" id="syncBtn" aria-label="同步 agent 推送" ${S.syncing?'disabled':''}>${icon('refresh')}</button>
       <button class="icobtn" data-act="add" aria-label="添加文章">${icon('plus')}</button></div>
     <button class="sbox static" data-act="search-open">${icon('search')}<span>搜索正文、标题、标注…</span></button>
     <div class="chips">${fs.map(([v,n])=>`<button class="chip ${S.filter===v?'on':''}" data-act="filter" data-v="${v||'all'}">${n}<em>${cnt(v)}</em></button>`).join('')}</div>
     <div class="chips">${['all',...(await DB.tags())].map(t=>`<button class="chip ${(S.tag||'all')===t?'on':''}" data-act="tag" data-v="${t}">${t==='all'?'全部标签':t}</button>`).join('')}</div>
-    ${list.length?`<div class="sec-t">${list.length} 篇</div>`+list.map(card).join(''):cardEmpty()}
+    <div class="sec-t sec-row"><span>${list.length} 篇</span>
+      <button class="sync-link ${S.syncing?'busy':''}" data-act="sync-now" id="syncBtn" aria-label="同步 Agent 推送" ${S.syncing?'disabled':''}>${icon('refresh')}<span>${S.syncing?'同步中…':'同步推送'}</span></button></div>
+    ${list.length?list.map(card).join(''):cardEmpty()}
   </div>`;
 }
 function card(a){
@@ -181,7 +182,11 @@ async function viewSettings(){
 
 /* ============ Agent 待收队列同步 ============ */
 function markSyncUi(){
-  const btn=$('#syncBtn');if(btn){btn.disabled=!!S.syncing;btn.classList.toggle('busy',!!S.syncing)}
+  const btn=$('#syncBtn');
+  if(btn){
+    btn.disabled=!!S.syncing;btn.classList.toggle('busy',!!S.syncing);
+    const lbl=btn.querySelector('span');if(lbl)lbl.textContent=S.syncing?'同步中…':'同步推送';
+  }
   document.querySelectorAll('[data-act="sync-now"]').forEach(b=>{b.disabled=!!S.syncing});
 }
 async function syncInbox({manual=false}={}){
@@ -221,10 +226,7 @@ async function syncInbox({manual=false}={}){
       known.add(url);
       const tags=['agent'].concat(Array.isArray(item.tags)?item.tags:[]);
       if(DB.tagArticle)await DB.tagArticle(newId,tags);
-      if(item.note&&String(item.note).trim()){
-        await DB.addAnnotation({article_id:newId,type:'note',color:'',quote:'',prefix:'',suffix:'',
-          para_index:-1,note:String(item.note).trim(),ts:new Date().toISOString()});
-      }
+      /* Agent 投稿只入库正文、标签与状态，不生成批注（避免污染阅读器的标注体系） */
       added++;
     }
     if(acked.length){
@@ -304,8 +306,14 @@ function parasOf(a){
 }
 function decorateText(text,pi,anns){
   let out=esc(text);
-  anns.filter(x=>x.type!=='summary'&&x.para_index===pi&&x.quote).forEach(x=>{
-    const q=esc(x.quote);if(out.includes(q))out=out.replace(q,`<mark class="hl ${x.color}" data-act="show-anno" data-id="${x.id}">${q}</mark>`);
+  /* 单段标注：quote 为整段内文本；跨段标注：quote 用 \n 分隔各段，按起始 para_index 偏移取本段片段 */
+  anns.filter(x=>x.type!=='summary'&&x.quote).forEach(x=>{
+    const segs=String(x.quote).split('\n');
+    const idx=pi-(+x.para_index);
+    const q=segs.length===1?(idx===0?segs[0]:''):(idx>=0&&idx<segs.length?segs[idx]:'');
+    if(!q)return;
+    const eq=esc(q);
+    if(eq&&out.includes(eq))out=out.replace(eq,`<mark class="hl ${x.color||'yellow'}" data-act="show-anno" data-id="${x.id}">${eq}</mark>`);
   });
   return out;
 }
@@ -957,12 +965,12 @@ $el.addEventListener('click',async e=>{
     await startParse(url);return;
   }
   if(act==='manual'){S.sheet={kind:'manual'};await renderSheetState();return}
-  if(act==='parse-done'){closeSheet();S.filter=null;await renderAll();toast('已收进收件箱');return}
+  if(act==='parse-done'){closeSheet();S.filter='inbox';await renderAll();toast('已收进收件箱');return}
   if(act==='parse-read'){const arts=await DB.articles(null);closeSheet();await openReader(arts[0]?.id);return}
   if(act==='parse-snapshot'){
     await DB.addArticle({url:S.parse.url,title:'（快照）'+(S.parse.url||''),site:'原始快照',domain:S.parse.domain,
       abs:'安全检测页快照，正文待补录。',words:0,mins:0,imgs:0,status:'inbox',created_at:new Date().toISOString(),content_html:''});
-    closeSheet();S.filter=null;await renderAll();toast('已保存原始快照');return;
+    closeSheet();S.filter='inbox';await renderAll();toast('已保存原始快照');return;
   }
   if(act==='parse-manual'){S.sheet={kind:'manual'};await renderSheetState();return}
   if(act==='man-save'){
@@ -972,7 +980,7 @@ $el.addEventListener('click',async e=>{
     const words=tx.length;
     await DB.addArticle({url:'',title:ti,site:'手动补录',domain:'本地',abs:tx.slice(0,44),
       words,mins:Math.max(1,Math.round(words/400)),imgs:0,status:'inbox',created_at:new Date().toISOString(),content_html:'<p>'+esc(tx).replace(/\n+/g,'</p><p>')+'</p>'});
-    closeSheet();S.filter=null;await renderAll();toast('已保存到书柜');return;
+    closeSheet();S.filter='inbox';await renderAll();toast('已保存到书柜');return;
   }
   if(act==='set-status'){await DB.setStatus(id,v);closeSheet();await renderView();toast(v==='read'?'已标记已读':'已加入稍后读');return}
   if(act==='open-info'){openSheet('info',id);return}
@@ -1129,17 +1137,50 @@ $('#rdArt')?.addEventListener('contextmenu',e=>{
   scheduleHlMenu();
 });
 
+/* 跨段落选区：按段落拆出各段被选中的文本（pi 连续递增），用于标注锚定与重新渲染 */
+function selectionSegments(range){
+  const art=$('#rdArt');if(!art||!range)return [];
+  const segs=[];
+  art.querySelectorAll('p[data-p]').forEach(p=>{
+    let hit=false;
+    try{hit=range.intersectsNode(p)}catch(e){hit=false}
+    if(!hit)return;
+    try{
+      const pr=document.createRange();pr.selectNodeContents(p);
+      const sub=document.createRange();
+      if(range.compareBoundaryPoints(Range.START_TO_START,pr)<=0)sub.setStart(pr.startContainer,pr.startOffset);
+      else sub.setStart(range.startContainer,range.startOffset);
+      if(range.compareBoundaryPoints(Range.END_TO_END,pr)>=0)sub.setEnd(pr.endContainer,pr.endOffset);
+      else sub.setEnd(range.endContainer,range.endOffset);
+      const txt=String(sub.toString()||'').replace(/\s+/g,' ').trim();
+      if(txt)segs.push({pi:+p.dataset.p,text:txt});
+    }catch(e){/* 段落边界计算失败时忽略该段 */}
+  });
+  return segs;
+}
 function applyHl(color,withNote){
   const r=activeHlRange();
   if(!r||!S.rdId)return;
-  const quote=(S._hlQuote||r.toString()||'').trim();
+  const segs=selectionSegments(r);
+  let quote='',pi=0,multi=false;
+  if(segs.length){
+    quote=segs.map(s=>s.text).join('\n');
+    pi=segs[0].pi;
+    multi=segs.length>1;
+  }else{
+    quote=(S._hlQuote||r.toString()||'').trim();
+    const sn=r.startContainer,startEl=sn.nodeType===3?sn.parentElement:sn;
+    const pEl=startEl&&startEl.closest?startEl.closest('p[data-p]'):null;
+    pi=pEl?+pEl.dataset.p:0;
+  }
   if(!quote)return;
-  const sn=r.startContainer,startEl=sn.nodeType===3?sn.parentElement:sn;
-  const pEl=startEl&&startEl.closest?startEl.closest('p[data-p]'):null;
-  const pi=pEl?+pEl.dataset.p:0;
 
-  const mark=document.createElement('mark');mark.className='hl '+color;
-  try{r.surroundContents(mark)}catch(err){const f=r.extractContents();mark.appendChild(f);r.insertNode(mark)}
+  /* 单段：直接包裹 DOM 即时反馈；跨段：surroundContents 会破坏段落结构，保存后整篇重渲染按段绘制 */
+  let mark=null;
+  if(!multi){
+    mark=document.createElement('mark');mark.className='hl '+color;
+    try{r.surroundContents(mark)}catch(err){const f=r.extractContents();mark=document.createElement('mark');mark.className='hl '+color;mark.appendChild(f);r.insertNode(mark)}
+  }
   S._hlColor=color;
   window.getSelection()?.removeAllRanges();
   hideHlMenu();
@@ -1151,8 +1192,14 @@ function applyHl(color,withNote){
     if(withNote){S.sheet={kind:'newnote',quote};await renderSheetState();toast('批注待保存')}
     else{
       const newId=await DB.addAnnotation({...S._pendingHl,ts:now});
-      if(mark&&mark.isConnected&&newId!=null){mark.dataset.act='show-anno';mark.dataset.id=String(newId)}
-      S._pendingHl=null;toast('已高亮 · 锚定已保存');
+      S._pendingHl=null;
+      if(multi){
+        await renderReader();
+        toast('已高亮 · 跨段标注已保存');
+      }else{
+        if(mark&&mark.isConnected&&newId!=null){mark.dataset.act='show-anno';mark.dataset.id=String(newId)}
+        toast('已高亮 · 锚定已保存');
+      }
     }
   })();
 }
@@ -1241,7 +1288,7 @@ function handleBack(){
   if(!$('#drawer').hidden){$('#drawer').hidden=true;$('#dmask').hidden=true;return true}
   if(S.reader){closeReader();renderView();return true}
   if(S.tab!=='shelf'){S.tab='shelf';closeSheet();renderAll();return true}
-  if(S.filter||S.tag){S.filter=null;S.tag=null;renderView();return true}
+  if(S.filter!=='inbox'||S.tag){S.filter='inbox';S.tag=null;renderView();return true}
   return false;
 }
 
