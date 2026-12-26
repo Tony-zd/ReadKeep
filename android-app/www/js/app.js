@@ -23,7 +23,7 @@ const S={
   toastTimer:null
 };
 const $=s=>document.querySelector(s);
-const APP_VERSION='1.0.15 (16)';
+const APP_VERSION='1.0.16 (17)';
 const view=$('#view');
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const reEsc=s=>String(s).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
@@ -77,13 +77,13 @@ async function viewShelf(){
   const unread=all.filter(a=>a.status!=='read').length;
   const cnt=st=>st===null?all.length:all.filter(a=>a.status===st).length;
   return `<div class="page">
+    <div class="ptr" id="ptr" aria-hidden="true">${icon('refresh')}<span id="ptrText">下拉同步</span></div>
     <div class="ph"><div><h2>书柜</h2><div class="sub">${all.length} 篇 · ${unread} 篇未读</div></div>
       <button class="icobtn" data-act="add" aria-label="添加文章">${icon('plus')}</button></div>
     <button class="sbox static" data-act="search-open">${icon('search')}<span>搜索正文、标题、标注…</span></button>
     <div class="chips">${fs.map(([v,n])=>`<button class="chip ${S.filter===v?'on':''}" data-act="filter" data-v="${v||'all'}">${n}<em>${cnt(v)}</em></button>`).join('')}</div>
     <div class="chips">${['all',...(await DB.tags())].map(t=>`<button class="chip ${(S.tag||'all')===t?'on':''}" data-act="tag" data-v="${t}">${t==='all'?'全部标签':t}</button>`).join('')}</div>
-    <div class="sec-t sec-row"><span>${list.length} 篇</span>
-      <button class="sync-link ${S.syncing?'busy':''}" data-act="sync-now" id="syncBtn" aria-label="同步 Agent 推送" ${S.syncing?'disabled':''}>${icon('refresh')}<span>${S.syncing?'同步中…':'同步推送'}</span></button></div>
+    <div class="sec-t">${list.length} 篇</div>
     ${list.length?list.map(card).join(''):cardEmpty()}
   </div>`;
 }
@@ -182,11 +182,7 @@ async function viewSettings(){
 
 /* ============ Agent 待收队列同步 ============ */
 function markSyncUi(){
-  const btn=$('#syncBtn');
-  if(btn){
-    btn.disabled=!!S.syncing;btn.classList.toggle('busy',!!S.syncing);
-    const lbl=btn.querySelector('span');if(lbl)lbl.textContent=S.syncing?'同步中…':'同步推送';
-  }
+  const ptr=$('#ptr');if(ptr)ptr.classList.toggle('busy',!!S.syncing);
   document.querySelectorAll('[data-act="sync-now"]').forEach(b=>{b.disabled=!!S.syncing});
 }
 async function syncInbox({manual=false}={}){
@@ -242,6 +238,50 @@ async function syncInbox({manual=false}={}){
     if(S.sheet&&S.sheet.kind==='service')sheetService();
   }
 }
+
+/* ============ 书柜下拉刷新同步 ============ */
+const PTR_THRESHOLD=56,PTR_MAX=96;
+let ptrStartY=null,ptrPull=0,ptrArmed=false;
+function setPtr(h,{dragging=false,text=''}={}){
+  const el=$('#ptr');if(!el)return;
+  el.classList.toggle('dragging',!!dragging);
+  el.style.height=Math.max(0,h)+'px';
+  if(text){const t=$('#ptrText');if(t)t.textContent=text}
+}
+function ptrAtTop(){return (view.scrollTop||0)<=0}
+async function triggerPullSync(){
+  const el=$('#ptr');if(!el)return;
+  el.classList.remove('dragging');el.classList.add('on','busy');
+  el.style.height='44px';
+  const t=$('#ptrText');if(t)t.textContent='同步中…';
+  try{await syncInbox({manual:true})}catch(e){/* 错误由 syncInbox 以 toast 呈现 */}
+  const cur=$('#ptr');
+  if(cur){cur.classList.remove('busy','on');cur.style.height='0px'}
+  ptrPull=0;ptrArmed=false;
+}
+function endPull(){
+  if(ptrStartY==null)return;
+  ptrStartY=null;
+  if(ptrArmed){ptrArmed=false;triggerPullSync()}
+  else{ptrPull=0;setPtr(0)}
+}
+view.addEventListener('touchstart',e=>{
+  if(S.tab!=='shelf'||S.reader||S.sheet||S.dialog||S.syncing)return;
+  if(e.touches.length!==1||!ptrAtTop())return;
+  ptrStartY=e.touches[0].clientY;ptrPull=0;ptrArmed=false;
+},{passive:true});
+view.addEventListener('touchmove',e=>{
+  if(ptrStartY==null)return;
+  if(!ptrAtTop()){ptrStartY=null;ptrArmed=false;setPtr(0);return}
+  const dy=e.touches[0].clientY-ptrStartY;
+  if(dy<=0){ptrPull=0;ptrArmed=false;setPtr(0,{dragging:true});return}
+  ptrPull=Math.min(PTR_MAX,dy*0.55);
+  ptrArmed=ptrPull>=PTR_THRESHOLD;
+  setPtr(ptrPull,{dragging:true,text:ptrArmed?'松开同步':'下拉同步'});
+  if(e.cancelable)e.preventDefault();
+},{passive:false});
+view.addEventListener('touchend',endPull,{passive:true});
+view.addEventListener('touchcancel',()=>{ptrStartY=null;ptrArmed=false;ptrPull=0;setPtr(0)},{passive:true});
 
 /* ============ 阅读器 ============ */
 const PAGE_GAP=36;
@@ -1297,6 +1337,6 @@ window.APP={
   get S(){return S},
   get DB(){return window.DB},
   renderAll, renderView, openReader, closeReader, showHlMenu, applyHl, blocksOf, handleBack,
-  saveExportFile, sanitizeFileName, wireReaderImages, retryFigure, syncInbox
+  saveExportFile, sanitizeFileName, wireReaderImages, retryFigure, syncInbox, triggerPullSync
 };
 })();
