@@ -27,7 +27,7 @@ assert "new ActionMode()" in webview_java and "getMenu() { return menu; }" in we
 assert "com.readkeep.app.ReaderWebView" in layout, "Capacitor 布局未替换为 ReaderWebView"
 appjs = (www / "js" / "app.js").read_text(encoding="utf-8")
 gradle = (root / "android-app" / "android" / "app" / "build.gradle").read_text(encoding="utf-8")
-assert "APP_VERSION='1.0.15 (16)'" in appjs, "应用内版本号未更新"
+assert "APP_VERSION='1.0.16 (17)'" in appjs, "应用内版本号未更新"
 assert "syncInbox" in appjs and "markSyncUi" in appjs and "rk_last_sync" in appjs, "App 端同步逻辑未实现"
 assert "tagArticle" in appjs and "tagArticle" in (www / "js" / "db.js").read_text(encoding="utf-8"), "同步标签落库未实现"
 _parsejs=(www / "js" / "parse.js").read_text(encoding="utf-8")
@@ -37,7 +37,8 @@ assert "wireReaderImages" in appjs and "queueFigureFetch" in appjs and "retryFig
 assert "IntersectionObserver" in appjs and 'data-src="${esc(b.src)}"' in appjs, "阅读器图片懒加载未实现"
 assert "filter:'inbox'" in appjs, "首页默认未进入收件箱"
 assert "function selectionSegments" in appjs and "split('\\n')" in appjs, "跨段落标注未实现"
-assert "sec-row" in (www/"css"/"app.css").read_text(encoding="utf-8") and "sync-link" in appjs, "同步按钮样式/布局未更新"
+assert ".ptr{" in (www/"css"/"app.css").read_text(encoding="utf-8") and "triggerPullSync" in appjs and "view.addEventListener('touchstart'" in appjs, "下拉刷新同步未实现"
+assert "sync-link" not in appjs and "sec-row" not in appjs, "旧同步胶囊按钮应已移除"
 assert "Agent 投稿只入库正文、标签与状态，不生成批注" in appjs, "Agent 同步仍在写批注"
 assert "fetch(src,{mode:'cors',signal:ctrl.signal})" in appjs, "图片 fetch 兜底未实现"
 assert "AbortController" in appjs and "RD_IMG_CONCURRENCY" in appjs, "图片并发队列/超时未实现"
@@ -66,7 +67,7 @@ assert "reader-type-close" in appjs and "setTypePanel" in appjs, "排版面板�
 assert "tapzone" not in (www / "index.html").read_text(encoding="utf-8"), "隐形翻页热区未移除"
 parsejs = (www / "js" / "parse.js").read_text(encoding="utf-8")
 assert "https://161.33.136.63.sslip.io" in parsejs and "LEGACY_SERVICE" in parsejs, "ParseClient 默认 HTTPS/旧地址迁移未更新"
-assert "versionCode 16" in gradle and 'versionName "1.0.15"' in gradle, "APK 版本号未升级"
+assert "versionCode 17" in gradle and 'versionName "1.0.16"' in gradle, "APK 版本号未升级"
 assert "proxiedImgSrc" in appjs and "WECHAT_IMG_RE" in appjs, "微信图片代理重写未实现"
 assert "base.origin+u.pathname+u.search" in appjs, "图片代理 host 未按服务地址重写"
 parsejs = (www / "js" / "parse.js").read_text(encoding="utf-8")
@@ -87,7 +88,7 @@ const out=[];const ok=(n,c)=>out.push((c?'PASS':'FAIL')+' '+n);
     for(let i=0;i<40 && !(q('#view')&&q('#view').children.length);i++) await sleep(100);
     APP.S.turnMode='page';
     ok('shelf defaults to inbox', APP.S.filter==='inbox' && !!q('.chip[data-act="filter"][data-v="inbox"].on'));
-    ok('sync button not in header', !!q('#syncBtn') && !q('.ph #syncBtn'));
+    ok('shelf has pull refresh indicator', !!q('#ptr') && !q('.ph #syncBtn'));
     // 打开阅读器
     q('#tabbar [data-tab="shelf"]').click(); await sleep(100);
     q('#view .acard').click(); await sleep(200);
@@ -313,7 +314,14 @@ const out=[];const ok=(n,c)=>out.push((c?'PASS':'FAIL')+' '+n);
     await p1;await sleep(120);
     ok('sync single-flight guard', syncCalled===beforeGuard+1);
     window.ParseClient.syncInbox=origSync;window.ParseClient.ackInbox=origAck;
-    ok('shelf has sync button', !!q('#syncBtn'));
+    // 下拉刷新同步：触发指示器后调用同步并收起
+    let pullSync=0;const origPullSync=window.ParseClient.syncInbox;
+    window.ParseClient.syncInbox=async()=>{pullSync++;return []};
+    APP.S.tab='shelf';await APP.renderView();await sleep(120);
+    await APP.triggerPullSync();await sleep(160);
+    ok('pull to refresh triggers sync', pullSync===1);
+    ok('pull indicator collapses after sync', !!q('#ptr') && q('#ptr').style.height==='0px');
+    window.ParseClient.syncInbox=origPullSync;
     // 设置弹层：token 输入与立即同步按钮
     APP.S.tab='settings';await APP.renderView();await sleep(120);
     q('[data-act="service"]').click();await sleep(150);
