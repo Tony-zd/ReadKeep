@@ -107,13 +107,19 @@ READKEEP_TOKEN=<token> python examples/agent_push_example.py \
 
 ```bash
 # 同目录 .agent.env 放 READKEEP_URL / READKEEP_TOKEN（已 gitignore），脚本自动读取
-python examples/agent_news_digest.py --limit 3 --per-feed 5 --since-hours 48 --tag 资讯
+python examples/agent_news_digest.py --limit 5 --per-feed 6 --since-hours 72 --tag 资讯
 python examples/agent_news_digest.py --limit 2 --dry-run      # 只看筛选结果不投稿
-python examples/agent_news_digest.py --list-feeds             # 查看内置 RSS 源
+python examples/agent_news_digest.py --group overseas --limit 2 --dry-run  # 只看海外中文版
+python examples/agent_news_digest.py --list-feeds             # 查看内置源（分组/名称/地址）
 ```
 
-- 内置源：少数派、InfoQ 中文、Solidot、36氪、虎嗅；单源失败自动跳过。
-- 筛选：最近 `--since-hours` 小时 + 可选 `--keyword`（标题任一命中）+ 本地状态去重（`~/.readkeep_agent_state.json`，保留最近 500 条）。
+- 内置源（2026-12-29 实测全部可达且文章页可解析出中文正文，单源失败自动跳过）：
+  - 国内原创中文：少数派、InfoQ 中文、Solidot、虎嗅、量子位、爱范儿、阮一峰的网络日志、美团技术团队；
+  - 海外媒体中文版：BBC 中文、纽约时报中文网、联合早报（经 anyfeeder 镜像，国内网络可直连）。
+  - 不含 GitHub 翻译聚合仓库：HN-zh-tw / ai-daily-xmon / hacker-news-summarizer 只给中文标题摘要、链接仍指向英文原文；get-anthropic / frontend-weekly-digest 无独立中文文章页；MIT 科技评论中文是 SPA，静态解析判 blocked。
+- 抓取：并发（`--workers` 默认 6）+ 单源超时 `--timeout` 15s；兼容 RSS 2.0 / Atom / RDF。
+- 筛选：最近 `--since-hours` 小时（默认 72）+ 默认要求标题含中文（`--allow-non-chinese` 关闭）+ `--keyword` / `--exclude-keyword` + URL 归一化去重（去 utm/f/from 等跟踪参数）+ 本地状态去重（`~/.readkeep_agent_state.json`，保留最近 500 条）。
+- 选取：国内外分组交替轮转、组内按源轮转，`--max-per-source` 限制单源单次入选数（默认 2），避免排前源长期挤占；`--group domestic|overseas` 可只看单组。
 - 批量 ≤10 条/批调用 `POST /api/inbox`，`parsed`/`duplicate` 写入状态文件避免重复投稿，`failed` 不写入以便下次重试。
 
 ### 图片代理
