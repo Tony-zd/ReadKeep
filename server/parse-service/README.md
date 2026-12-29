@@ -120,7 +120,7 @@ python examples/agent_news_digest.py --list-feeds             # 查看内置 RSS
 
 `GET /api/image?url=<urlencoded>`
 
-- 服务端带来源站点 Referer（微信图片为 `https://mp.weixin.qq.com/`）抓取图片并返回字节；**公开接口**。
+- 服务端带来源站点 Referer（微信图片为 `https://mp.weixin.qq.com/`）抓取图片并返回字节；**公开接口**；上游网络类失败自动重试一次后仍失败才返回 502。
 - 仅接受 `image/png|jpeg|webp|gif|avif|bmp`，单张上限 12MiB（超限返回 413，不截断损坏图片），响应 `Cache-Control: public, max-age=604800, immutable`。
 - 自动压缩转码（Pillow，缺失时回退原图）：静态图最大宽 720px 转 WebP(q78)；动图最大宽 400px、抽帧 ≤240 转动画 WebP(q55)，转码失败回退原图。
 - 响应使用流式发送并支持 Range（206）/ETag；缓存键含转码版本 `IMAGE_TRANSCODE_VERSION`，升级压缩参数后旧缓存自动失效。

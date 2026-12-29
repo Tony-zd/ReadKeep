@@ -319,6 +319,27 @@ class ImageOptimizeTest(unittest.TestCase):
         self.assertEqual(out, raw)
         self.assertEqual(ctype, "image/png")
 
+    def test_fetch_image_retries_network_error_once(self):
+        calls = []
+        def fake(url):
+            calls.append(url)
+            if len(calls) == 1:
+                return None, "", "network"
+            return b"\x89PNG\r\n\x1a\n" + b"0" * 16, "image/png", ""
+        with mock.patch.object(svc, "_fetch_image_once", side_effect=fake):
+            data, ctype, error = svc._fetch_image("https://example.com/a.png")
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(error, "")
+        self.assertEqual(ctype, "image/png")
+        self.assertTrue(data.startswith(b"\x89PNG"))
+
+    def test_fetch_image_no_retry_on_blocked(self):
+        with mock.patch.object(svc, "_fetch_image_once", return_value=(None, "", "blocked")) as m:
+            data, _ctype, error = svc._fetch_image("https://example.com/b.png")
+        self.assertIsNone(data)
+        self.assertEqual(error, "blocked")
+        self.assertEqual(m.call_count, 1)
+
     def test_cache_key_versioned(self):
         d1 = svc._image_cache_digest("https://example.com/a.png")
         saved = svc.IMAGE_TRANSCODE_VERSION

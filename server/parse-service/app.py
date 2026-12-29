@@ -49,7 +49,7 @@ logging.basicConfig(
 )
 log = logging.getLogger("readkeep.parse")
 
-APP_VERSION = "0.5.0"
+APP_VERSION = "0.5.1"
 MAX_BODY_BYTES = 8 * 1024
 MAX_HTML_BYTES = 5 * 1024 * 1024
 FETCH_TIMEOUT = (8, 20)
@@ -326,8 +326,8 @@ def _sniff_image_type(data: bytes) -> str:
     return ""
 
 
-def _fetch_image(url: str) -> Tuple[Optional[bytes], str, str]:
-    """抓取图片字节，返回 (bytes, content_type, error)。"""
+def _fetch_image_once(url: str) -> Tuple[Optional[bytes], str, str]:
+    """抓取图片字节（单次），返回 (bytes, content_type, error)。"""
     session = requests.Session()
     headers = {
         "User-Agent": USER_AGENT,
@@ -399,6 +399,15 @@ def _fetch_image(url: str) -> Tuple[Optional[bytes], str, str]:
         return None, "", "network"
     finally:
         session.close()
+
+
+def _fetch_image(url: str) -> Tuple[Optional[bytes], str, str]:
+    """网络类失败自动重试一次，降低跨境链路抖动导致的 502（不重试 blocked/too_large/unsupported）。"""
+    data, ctype, error = _fetch_image_once(url)
+    if not data and error == "network":
+        time.sleep(0.3)
+        data, ctype, error = _fetch_image_once(url)
+    return data, ctype, error
 
 
 _image_cache_lock = threading.Lock()

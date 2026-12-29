@@ -27,7 +27,7 @@ assert "new ActionMode()" in webview_java and "getMenu() { return menu; }" in we
 assert "com.readkeep.app.ReaderWebView" in layout, "Capacitor 布局未替换为 ReaderWebView"
 appjs = (www / "js" / "app.js").read_text(encoding="utf-8")
 gradle = (root / "android-app" / "android" / "app" / "build.gradle").read_text(encoding="utf-8")
-assert "APP_VERSION='1.0.16 (17)'" in appjs, "应用内版本号未更新"
+assert "APP_VERSION='1.0.17 (18)'" in appjs, "应用内版本号未更新"
 assert "syncInbox" in appjs and "markSyncUi" in appjs and "rk_last_sync" in appjs, "App 端同步逻辑未实现"
 assert "tagArticle" in appjs and "tagArticle" in (www / "js" / "db.js").read_text(encoding="utf-8"), "同步标签落库未实现"
 _parsejs=(www / "js" / "parse.js").read_text(encoding="utf-8")
@@ -40,6 +40,9 @@ assert "function selectionSegments" in appjs and "split('\\n')" in appjs, "跨�
 assert ".ptr{" in (www/"css"/"app.css").read_text(encoding="utf-8") and "triggerPullSync" in appjs and "view.addEventListener('touchstart'" in appjs, "下拉刷新同步未实现"
 assert "sync-link" not in appjs and "sec-row" not in appjs, "旧同步胶囊按钮应已移除"
 assert "Agent 投稿只入库正文、标签与状态，不生成批注" in appjs, "Agent 同步仍在写批注"
+assert "saveReadPos" in appjs and "READ_POS_KEY" in appjs and "readPosOf" in appjs, "阅读位置未按文章独立保存"
+assert "buildAnnotationsMarkdown" in appjs and "annotationLinesMd" in appjs and "export-annos" in appjs, "标注导出未实现"
+assert "buildRetrySrc" in appjs and "_rk_r" in appjs and "RD_IMG_TIMEOUT=60000" in appjs, "图片重试链路未修复"
 assert "fetch(src,{mode:'cors',signal:ctrl.signal})" in appjs, "图片 fetch 兜底未实现"
 assert "AbortController" in appjs and "RD_IMG_CONCURRENCY" in appjs, "图片并发队列/超时未实现"
 service=(root/"server"/"parse-service"/"readkeep-parse.service").read_text(encoding="utf-8")
@@ -67,7 +70,7 @@ assert "reader-type-close" in appjs and "setTypePanel" in appjs, "排版面板�
 assert "tapzone" not in (www / "index.html").read_text(encoding="utf-8"), "隐形翻页热区未移除"
 parsejs = (www / "js" / "parse.js").read_text(encoding="utf-8")
 assert "https://readkeep.example.com" in parsejs and "LEGACY_SERVICE" in parsejs, "ParseClient 默认 HTTPS/旧地址迁移未更新"
-assert "versionCode 17" in gradle and 'versionName "1.0.16"' in gradle, "APK 版本号未升级"
+assert "versionCode 18" in gradle and 'versionName "1.0.17"' in gradle, "APK 版本号未升级"
 assert "proxiedImgSrc" in appjs and "WECHAT_IMG_RE" in appjs, "微信图片代理重写未实现"
 assert "base.origin+u.pathname+u.search" in appjs, "图片代理 host 未按服务地址重写"
 parsejs = (www / "js" / "parse.js").read_text(encoding="utf-8")
@@ -328,6 +331,51 @@ const out=[];const ok=(n,c)=>out.push((c?'PASS':'FAIL')+' '+n);
     ok('service sheet has token field', !!q('#svcToken') && !!q('#svcUrl') && !!q('#sheet [data-act="sync-now"]'));
     APP.handleBack();await sleep(120);
     APP.S.tab='shelf';await APP.renderView();await sleep(120);
+    // 每篇文章阅读位置独立：连续模式下互不串位，各自恢复
+    const allArts=await APP.DB.articles(null);
+    const artA=allArts.slice().sort((a,b)=>String(b.content_html||'').length-String(a.content_html||'').length)[0];
+    const artB=allArts.find(a=>String(a.id)!==String(artA.id));
+    APP.S.turnMode='scroll';await APP.renderView();await sleep(80);
+    try{localStorage.removeItem('rk_read_pos')}catch(e){}
+    await APP.openReader(artA.id);await sleep(260);
+    const scA=q('#rdArt');
+    const maxSc=Math.max(0,scA.scrollHeight-scA.clientHeight);
+    const targetSc=Math.min(140,maxSc);
+    scA.scrollTop=targetSc;scA.dispatchEvent(new Event('scroll'));await sleep(700);
+    const savedScroll=scA.scrollTop;
+    APP.closeReader();await sleep(80);
+    await APP.openReader(artB.id);await sleep(260);
+    ok('second article scroll starts at top', q('#rdArt').scrollTop===0);
+    APP.closeReader();await sleep(80);
+    await APP.openReader(artA.id);await sleep(260);
+    ok('first article resumes its own scroll pos', targetSc>0 && Math.abs(q('#rdArt').scrollTop-savedScroll)<10);
+    APP.closeReader();APP.S.turnMode='page';await APP.renderView();await sleep(80);
+
+    // 标注导出：全部标注 Markdown + 单篇导出含标注
+    const annoMd=await APP.buildAnnotationsMarkdown();
+    ok('annotation export has header and stats', annoMd.includes('# ReadKeep 标注导出') && annoMd.includes('条标注'));
+    ok('annotation export includes highlight quote', annoMd.includes('收藏带来的安心感') && annoMd.includes('**高亮**'));
+    ok('annotation export includes note text', annoMd.includes('一遍抗分心') && annoMd.includes('**批注**'));
+    ok('annotation export includes summary', annoMd.includes('**摘要**'));
+    const decodeB64=b=>new TextDecoder().decode(Uint8Array.from(atob(b),c=>c.charCodeAt(0)));
+    let savedAnno=null;
+    window.ReadKeepNative={saveFile:(name,mime,b64)=>{savedAnno={name,mime,text:decodeB64(b64)};return 'Download/ReadKeep/'+name}};
+    APP.S.tab='notes';await APP.renderView();await sleep(150);
+    ok('notes page has export button', !!q('[data-act="export-annos"]'));
+    q('[data-act="export-annos"]').click();await sleep(220);
+    ok('notes export writes markdown file', !!savedAnno && savedAnno.name.startsWith('readkeep-annotations-') && savedAnno.name.endsWith('.md') && savedAnno.mime.startsWith('text/markdown') && savedAnno.text.includes('收藏带来的安心感'));
+    q('[data-act="dialog-no"]').click();await sleep(80);
+    savedAnno=null;
+    APP.S.tab='shelf';await APP.renderView();await sleep(80);
+    const seedArt=allArts.find(a=>String(a.id)==='1')||artA;
+    await APP.openReader(seedArt.id);await sleep(200);
+    q('[data-act="reader-more"]').click();await sleep(150);
+    q('#sheet [data-act="open-export"]').click();await sleep(150);
+    q('[data-act="do-export"]').click();await sleep(220);
+    ok('single article export includes annotations', !!savedAnno && savedAnno.name.endsWith('.md') && savedAnno.text.includes('## 标注') && savedAnno.text.includes('收藏带来的安心感'));
+    q('[data-act="dialog-no"]').click();await sleep(80);
+    APP.closeReader();await APP.renderView();await sleep(80);
+    delete window.ReadKeepNative;
     ok('no runtime error', (window.__ERRS__||[]).length===0);
   }catch(e){out.push('EXCEPTION '+e.message)}
   const d=document.createElement('div');d.id='SELFTEST';d.textContent=out.join(' | ');

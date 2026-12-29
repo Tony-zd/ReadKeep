@@ -23,7 +23,7 @@ const S={
   toastTimer:null
 };
 const $=s=>document.querySelector(s);
-const APP_VERSION='1.0.16 (17)';
+const APP_VERSION='1.0.17 (18)';
 const view=$('#view');
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const reEsc=s=>String(s).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
@@ -141,7 +141,8 @@ async function viewNotes(){
     const anns=await DB.annotationsByArticle(a.id);
     anns.forEach(x=>counts[x.type]=(counts[x.type]||0)+1);
   }));
-  return `<div class="page"><div class="ph"><div><h2>标注</h2><div class="sub">共 ${(counts.highlight||0)+(counts.note||0)+(counts.summary||0)} 条 · 点击可跳回原文</div></div></div>
+  return `<div class="page"><div class="ph"><div><h2>标注</h2><div class="sub">共 ${(counts.highlight||0)+(counts.note||0)+(counts.summary||0)} 条 · 点击可跳回原文</div></div>
+    <button class="btn sm" data-act="export-annos">${icon('download')}导出标注</button></div>
     <div class="chips">${tabs.map(([v,n])=>`<button class="chip ${S.notesTab===v?'on':''}" data-act="notes-tab" data-v="${v}">${n}<em>${counts[v]||0}</em></button>`).join('')}</div>
     ${groups.length?groups.map(({a,x})=>`<div class="anno-group"><div class="anno-head"><b>${esc(a.title)}</b><span>${esc(fmtTime(x.ts))}</span></div>
       <div class="anno" data-act="jump-anno" data-id="${x.id}" role="button" tabindex="0">
@@ -154,6 +155,72 @@ async function viewNotes(){
 function fmtTime(iso){
   if(!iso)return'';
   try{const d=new Date(iso);return `${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`}catch(e){return''}
+}
+/* ============ 标注导出（Markdown） ============ */
+const ANNO_COLOR_LABEL={yellow:'黄色',green:'绿色',blue:'蓝色',pink:'粉色'};
+const ANNO_TYPE_LABEL={highlight:'高亮',note:'批注',summary:'摘要'};
+function sortAnnos(anns){
+  return anns.slice().sort((x,y)=>{
+    const sx=x.type==='summary'?1:0,sy=y.type==='summary'?1:0;
+    if(sx!==sy)return sx-sy;
+    const px=+x.para_index||0,py=+y.para_index||0;
+    if(px!==py)return px-py;
+    return String(x.ts||'').localeCompare(String(y.ts||''));
+  });
+}
+function mdQuote(text){
+  return String(text||'').split('\n').map(l=>'> '+l).join('\n');
+}
+function annotationLinesMd(x){
+  const lines=[];
+  const color=x.color&&ANNO_COLOR_LABEL[x.color]?'（'+ANNO_COLOR_LABEL[x.color]+'）':'';
+  const when=x.ts?' · '+fmtTime(x.ts):'';
+  if(x.type==='summary'){
+    lines.push('**摘要**'+when);lines.push('');
+    lines.push(String(x.note||'').trim());lines.push('');
+  }else if(x.type==='note'){
+    lines.push('**批注**'+color+when);lines.push('');
+    if(x.quote)lines.push(mdQuote(x.quote));
+    if(x.note)lines.push((x.quote?'\n':'')+'批注：'+String(x.note).trim());
+    lines.push('');
+  }else{
+    lines.push('**高亮**'+color+when);lines.push('');
+    if(x.quote)lines.push(mdQuote(x.quote));lines.push('');
+  }
+  return lines;
+}
+function annotationsLinesMd(anns){
+  const lines=[];
+  sortAnnos(anns).forEach(x=>{annotationLinesMd(x).forEach(l=>lines.push(l))});
+  return lines;
+}
+async function buildAnnotationsMarkdown(){
+  const arts=await DB.articles(null);
+  const counts={highlight:0,note:0,summary:0};
+  const sections=[];
+  let total=0,artCount=0;
+  for(const a of arts){
+    const anns=await DB.annotationsByArticle(a.id);
+    if(!anns.length)continue;
+    artCount++;total+=anns.length;
+    anns.forEach(x=>{counts[x.type]=(counts[x.type]||0)+1});
+    const meta=[];if(a.site)meta.push(a.site);if(a.domain)meta.push(a.domain);
+    const out=['## '+String(a.title||'未命名').replace(/\n+/g,' '),''];
+    if(meta.length)out.push('- 来源：'+meta.join(' · '));
+    if(a.url)out.push('- 原文：'+a.url);
+    if(meta.length||a.url)out.push('');
+    annotationsLinesMd(anns).forEach(l=>out.push(l));
+    sections.push(out.join('\n').trim());
+  }
+  const now=new Date();
+  const ts=`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')} ${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
+  const head=[
+    '# ReadKeep 标注导出','',
+    `导出时间：${ts}`,
+    `统计：${artCount} 篇文章 · ${total} 条标注（高亮 ${counts.highlight||0} · 批注 ${counts.note||0} · 摘要 ${counts.summary||0}）`,
+    '','---','',''
+  ].join('\n');
+  return head+(sections.length?sections.join('\n\n---\n\n')+'\n':'（还没有标注）\n');
 }
 
 /* ============ 设置 ============ */
@@ -171,6 +238,7 @@ async function viewSettings(){
     <div class="sec-t">数据</div><div class="setgroup">
       <div class="stat"><div><b>${stats.articles}</b><span>篇文章</span></div><div><b>${stats.imgs}</b><span>张图片</span></div><div><b>${stats.mb}</b><span>MB</span></div></div>
       <div class="setrow"><div class="lbl">导出全部数据<small>JSON，可直接备份带走</small></div><button class="btn sm" data-act="export-all">${icon('download')}导出</button></div>
+      <div class="setrow"><div class="lbl">导出全部标注<small>Markdown，按文章分组</small></div><button class="btn sm" data-act="export-annos">${icon('download')}导出</button></div>
       <div class="setrow"><div class="lbl">解析服务<small>${svcMode==='remote'?'当前：远端 '+esc(svcUrl):'当前：内置样例（mock）'}</small></div><button class="btn sm" data-act="service">设置</button></div>
     </div>
     <div class="sec-t">关于</div><div class="setgroup">
@@ -416,15 +484,41 @@ function goPage(pg){
   S.rdPage=next;
   hideHlMenu();window.getSelection()?.removeAllRanges();
   applyPageTransform(true);updatePageUi();
+  saveReadPos();
+}
+/* 阅读位置按文章独立保存，避免上一篇的页码/滚动位置串到下一篇 */
+const READ_POS_KEY='rk_read_pos';
+let rdPosSaveAt=0;
+function readPosMap(){
+  try{const m=JSON.parse(localStorage.getItem(READ_POS_KEY));return m&&typeof m==='object'?m:{}}catch(e){return{}}
+}
+function readPosOf(id){return readPosMap()[String(id)]||null}
+function saveReadPos(){
+  if(!S.reader||S.rdId==null)return;
+  const m=readPosMap(),art=$('#rdArt');
+  m[String(S.rdId)]={page:S.rdPage||0,scroll:art?Math.max(0,art.scrollTop||0):0,mode:S.turnMode,ts:Date.now()};
+  const keys=Object.keys(m);
+  if(keys.length>200){
+    keys.sort((a,b)=>(m[a].ts||0)-(m[b].ts||0)).slice(0,keys.length-200).forEach(k=>delete m[k]);
+  }
+  try{localStorage.setItem(READ_POS_KEY,JSON.stringify(m))}catch(e){}
+  rdPosSaveAt=Date.now();
 }
 async function openReader(id,page){
-  S.reader=true;S.rdId=id;S.rdPage=page||0;
-  const art=$('#rdArt');if(art)art.scrollTop=0;
+  if(S.reader&&S.rdId!=null&&String(S.rdId)!==String(id))saveReadPos();
+  const saved=readPosOf(id);
+  S.reader=true;S.rdId=id;
+  S.rdPage=page!=null?page:Math.max(0,(saved&&saved.page)||0);
+  S._pendingScroll=page!=null?0:Math.max(0,(saved&&saved.scroll)||0);
   setTypePanel(false);
   $('#reader').hidden=false;
+  const art=$('#rdArt');if(art)art.scrollTop=0;
   await renderReader();
 }
-function closeReader(){S.reader=false;setTypePanel(false);hideHlMenu();$('#reader').hidden=true;closeSheet();revokeReaderBlobs();}
+function closeReader(){
+  if(S.reader)saveReadPos();
+  S.reader=false;setTypePanel(false);hideHlMenu();$('#reader').hidden=true;closeSheet();revokeReaderBlobs();
+}
 function updateScrollProgress(){
   const art=$('#rdArt');if(!art)return;
   const max=art.scrollHeight-art.clientHeight;
@@ -438,7 +532,9 @@ async function renderReader(){
   const a=arts.find(x=>String(x.id)===String(S.rdId));if(!a){closeReader();return}
   $('#rdTitle').textContent=a.title;
   const blocks=blocksOf(a),anns=await DB.annotationsByArticle(a.id);
-  const art=$('#rdArt'),prevScroll=art.scrollTop;
+  const art=$('#rdArt');
+  const pending=S._pendingScroll;S._pendingScroll=null;
+  const prevScroll=pending!=null?pending:(art.scrollTop||0);
   const scrollMode=S.turnMode==='scroll',reader=$('#reader');
   reader.classList.toggle('page-mode',!scrollMode);
   reader.classList.toggle('scroll-mode',scrollMode);
@@ -461,7 +557,8 @@ async function renderReader(){
   if(scrollMode){
     art.scrollTop=0;
     updateScrollProgress();
-    requestAnimationFrame(()=>{art.scrollTop=prevScroll;updateScrollProgress()});
+    /* 同步恢复：仅恢复本篇文章自己的位置（或 0），不再用 rAF 以免覆盖随后的跳转定位 */
+    if(prevScroll>0){art.scrollTop=prevScroll;updateScrollProgress();}
   }else{
     art.scrollTop=0;
     layoutPages();
@@ -475,7 +572,7 @@ function applyRdStyle(){
 /* 图片加载：只加载当前页附近可见的图片（懒加载，避免整篇十几张图同时下载堵住带宽）；
    <img> 直连失败时用 fetch 取回 Blob 再显示（真机 WebView 偶发拦截图片时的兜底），
    仍失败则显示可点击重试的占位，不静默隐藏。 */
-const RD_IMG_CONCURRENCY=3,RD_IMG_TIMEOUT=30000;
+const RD_IMG_CONCURRENCY=3,RD_IMG_TIMEOUT=60000;
 let rdFetchQueue=[],rdFetchActive=0,rdImgObserver=null;
 function disconnectReaderImages(){
   if(rdImgObserver){try{rdImgObserver.disconnect()}catch(e){} rdImgObserver=null;}
@@ -535,12 +632,23 @@ async function fetchFigureWithRetry(fig){
     if(fig)delete fig.dataset.fetching;
   }
 }
-function loadFigureImage(fig){
+/* 给重试 URL 加一次性参数：绕过 WebView 对失败请求的缓存/记忆，强制重新发起请求 */
+function buildRetrySrc(src,n){
+  try{
+    if(!/^https?:\/\//i.test(src))return src;
+    const u=new URL(src);u.searchParams.set('_rk_r',String(n||1));return u.toString();
+  }catch(e){return src}
+}
+function loadFigureImage(fig,{force=false}={}){
   const img=fig&&fig.querySelector('img');if(!img)return;
-  if(img.dataset.loading==='1'||img.getAttribute('src'))return;
-  const src=img.dataset.src;if(!src){fig.classList.add('broken');return}
+  if(!force&&(img.dataset.loading==='1'||img.getAttribute('src')))return;
+  const base=img.dataset.src||img.getAttribute('src')||'';
+  if(!base){fig.classList.add('broken');return}
+  img.dataset.src=base;
+  const n=force?(+img.dataset.rkRetry||0)+1:(+img.dataset.rkRetry||0);
+  if(force)img.dataset.rkRetry=String(n);
   img.dataset.loading='1';
-  img.src=src;
+  img.src=n?buildRetrySrc(base,n):base;
 }
 function wireReaderImages(){
   disconnectReaderImages();
@@ -552,6 +660,13 @@ function wireReaderImages(){
     img.dataset.src=img.dataset.src||img.getAttribute('src')||'';
     img.removeAttribute('src');
     img.addEventListener('error',()=>{
+      if(!img.getAttribute('src'))return; /* 懒加载尚未开始 */
+      /* 首次失败：先换 nonce 重试一次原生 <img>，绕过失败请求缓存 */
+      if(img.dataset.nativeRetry!=='1'){
+        img.dataset.nativeRetry='1';
+        loadFigureImage(fig,{force:true});
+        return;
+      }
       if(img.dataset.fetchTried==='1'){fig.classList.add('broken');return}
       img.dataset.fetchTried='1';
       queueFigureFetch(fig);
@@ -583,8 +698,12 @@ function wireReaderImages(){
 }
 function retryFigure(fig){
   const img=fig&&fig.querySelector('img');if(!img)return;
-  img.dataset.fetchTried='1';
-  queueFigureFetch(fig);
+  /* 点击重试：先走原生 <img>（新 nonce，无需等整图 fetch 完成），失败再进入 fetch 兜底 */
+  fig.classList.remove('broken');
+  delete img.dataset.fetchTried;
+  delete img.dataset.nativeRetry;
+  delete img.dataset.loading;
+  loadFigureImage(fig,{force:true});
 }
 function renderTypePanel(){
   const seg=(act,opts)=>`<div class="seg">${opts.map(([v,n])=>{
@@ -616,7 +735,10 @@ async function turn(){
 let rdScrollRaf=0;
 $('#rdArt')?.addEventListener('scroll',()=>{
   if(!S.reader||S.turnMode!=='scroll'||rdScrollRaf)return;
-  rdScrollRaf=requestAnimationFrame(()=>{rdScrollRaf=0;updateScrollProgress()});
+  rdScrollRaf=requestAnimationFrame(()=>{
+    rdScrollRaf=0;updateScrollProgress();
+    if(Date.now()-rdPosSaveAt>500)saveReadPos();
+  });
 },{passive:true});
 $('#rdArt')?.addEventListener('error',e=>{
   if(e.target&&e.target.tagName==='IMG'&&S.reader&&S.turnMode==='page')scheduleLayoutPages();
@@ -832,8 +954,19 @@ function doExport(){
   (async()=>{
     const id=S.sheet.payload,arts=await DB.articles(null);const a=arts.find(x=>String(x.id)===String(id));if(!a)return;
     const fmt=$('[data-act="fmt"].on')?$('[data-act="fmt"].on').dataset.v:'md';
-    const body=fmt==='html'?'<h1>'+esc(a.title)+'</h1>'+esc(a.abs||'')+'<p>'+parasOf(a).map(esc).join('</p><p>')+'</p>':
-      '# '+a.title+'\n\n> '+(a.domain||'')+'\n\n'+parasOf(a).join('\n\n');
+    const anns=await DB.annotationsByArticle(id);
+    let body;
+    if(fmt==='html'){
+      const annoHtml=anns.length?'<h2>标注</h2>'+sortAnnos(anns).map(x=>{
+        if(x.type==='summary')return '<h3>摘要</h3><p>'+esc(x.note||'')+'</p>';
+        const label=(ANNO_TYPE_LABEL[x.type]||x.type)+(x.color&&ANNO_COLOR_LABEL[x.color]?'（'+ANNO_COLOR_LABEL[x.color]+'）':'');
+        return '<h3>'+esc(label)+'</h3>'+(x.quote?'<blockquote>'+esc(x.quote)+'</blockquote>':'')+(x.note?'<p>批注：'+esc(x.note)+'</p>':'');
+      }).join(''):'';
+      body='<h1>'+esc(a.title)+'</h1>'+esc(a.abs||'')+'<p>'+parasOf(a).map(esc).join('</p><p>')+'</p>'+annoHtml;
+    }else{
+      const annoMd=anns.length?'\n\n---\n\n## 标注\n\n'+annotationsLinesMd(anns).join('\n').trim():'';
+      body='# '+a.title+'\n\n> '+(a.domain||'')+'\n\n'+parasOf(a).join('\n\n')+annoMd;
+    }
     const mime=fmt==='html'?'text/html;charset=utf-8':'text/markdown;charset=utf-8';
     closeSheet();
     saveExportFile((a.title||'article')+'.'+fmt,mime,body);
@@ -911,6 +1044,12 @@ $el.addEventListener('click',async e=>{
     const arts=await DB.articles(null);
     const stamp=new Date().toISOString().slice(0,16).replace(/[-:T]/g,'');
     saveExportFile('readkeep-backup-'+stamp+'.json','application/json;charset=utf-8',JSON.stringify(arts,null,2));
+    return;
+  }
+  if(act==='export-annos'){
+    const md=await buildAnnotationsMarkdown();
+    const stamp=new Date().toISOString().slice(0,16).replace(/[-:T]/g,'');
+    saveExportFile('readkeep-annotations-'+stamp+'.md','text/markdown;charset=utf-8',md);
     return;
   }
   if(act==='service'){openSheet('service');return}
@@ -1337,6 +1476,7 @@ window.APP={
   get S(){return S},
   get DB(){return window.DB},
   renderAll, renderView, openReader, closeReader, showHlMenu, applyHl, blocksOf, handleBack,
-  saveExportFile, sanitizeFileName, wireReaderImages, retryFigure, syncInbox, triggerPullSync
+  saveExportFile, sanitizeFileName, wireReaderImages, retryFigure, syncInbox, triggerPullSync,
+  buildAnnotationsMarkdown, loadFigureImage, saveReadPos
 };
 })();
