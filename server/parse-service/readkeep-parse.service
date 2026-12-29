@@ -10,6 +10,8 @@ Group=readkeep
 WorkingDirectory=/opt/readkeep-parse
 Environment=PYTHONUNBUFFERED=1
 Environment=READKEEP_RATE_LIMIT=30
+# 图片代理对外基地址：部署时改为你的公网 HTTPS 地址
+Environment=READKEEP_PUBLIC_BASE=https://readkeep.example.com
 ExecStart=/opt/readkeep-parse/.venv/bin/gunicorn --workers 1 --worker-class gthread --threads 8 --worker-connections 100 --timeout 300 --graceful-timeout 30 --max-requests 200 --max-requests-jitter 20 --bind 127.0.0.1:3001 --limit-request-line 4096 --access-logfile - --error-logfile - app:app
 Restart=on-failure
 RestartSec=3

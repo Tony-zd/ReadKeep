@@ -23,7 +23,9 @@ const S={
   toastTimer:null
 };
 const $=s=>document.querySelector(s);
-const APP_VERSION='1.0.17 (18)';
+const APP_VERSION='1.0.18 (19)';
+/* 开源默认服务地址占位值；实际地址在「设置 → 解析服务」中配置并保存在本机 */
+const DEFAULT_SERVICE_URL='https://readkeep.example.com';
 const view=$('#view');
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const reEsc=s=>String(s).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
@@ -227,7 +229,7 @@ async function buildAnnotationsMarkdown(){
 async function viewSettings(){
   const stats=await DB.stats();
   const svcMode=localStorage.getItem('rk_service_mode')||'remote';
-  const svcUrl=localStorage.getItem('rk_service_url')||'https://readkeep.example.com';
+  const svcUrl=localStorage.getItem('rk_service_url')||DEFAULT_SERVICE_URL;
   return `<div class="page"><div class="ph"><div><h2>设置</h2><div class="sub">仅本机数据 · 无账号</div></div></div>
     <div class="sec-t">阅读偏好</div><div class="setgroup">
       <div class="setrow"><div class="lbl">默认字号<small>阅读器初始值</small></div><div class="stepper"><button data-act="set-fs" data-v="-1">−</button><b>${S.fs}</b><button data-act="set-fs" data-v="1">+</button></div></div>
@@ -861,12 +863,12 @@ async function sheetManual(){
 }
 function sheetService(){
   const mode=localStorage.getItem('rk_service_mode')||'remote';
-  const url=localStorage.getItem('rk_service_url')||'https://readkeep.example.com';
+  const url=localStorage.getItem('rk_service_url')||DEFAULT_SERVICE_URL;
   const token=localStorage.getItem('rk_service_token')||'';
   const last=localStorage.getItem('rk_last_sync')||'';
-  $('#sheet').innerHTML=`<div class="grip"></div><h3>解析服务</h3><div class="lead">remote：甲骨文轻量解析服务（静态正文提取）；mock：内置样例数据。</div>
+  $('#sheet').innerHTML=`<div class="grip"></div><h3>解析服务</h3><div class="lead">remote：自建解析服务（静态正文提取）；mock：内置样例数据。</div>
     <div class="seg" style="margin-bottom:12px">${[['mock','内置样例'],['remote','远端服务']].map(([v,n])=>`<button data-act="svc-mode" data-v="${v}" class="${mode===v?'on':''}">${n}</button>`).join('')}</div>
-    <input class="field" id="svcUrl" value="${esc(url)}" placeholder="服务地址，如 http://your-server-ip:3000">
+    <input class="field" id="svcUrl" value="${esc(url)}" placeholder="解析服务地址，如 https://readkeep.example.com">
     <input class="field" id="svcToken" value="${esc(token)}" placeholder="访问 token（服务端未配置可留空）" autocomplete="off">
     <div class="lead" style="margin-top:-4px">上次同步：${last?fmtTime(last):'尚未同步'}</div>
     <button class="btn primary block" data-act="svc-save">保存</button>
@@ -1187,7 +1189,7 @@ $el.addEventListener('click',async e=>{
   }
   if(act==='sync-now'){
     /* 设置弹层里点：先把输入框里的地址/token 落盘；书柜按钮点：直接用已保存配置 */
-    if($('#svcUrl'))localStorage.setItem('rk_service_url',$('#svcUrl').value.trim()||'https://readkeep.example.com');
+    if($('#svcUrl'))localStorage.setItem('rk_service_url',$('#svcUrl').value.trim()||DEFAULT_SERVICE_URL);
     if($('#svcToken'))localStorage.setItem('rk_service_token',$('#svcToken').value.trim());
     if(S.sheet&&S.sheet.kind==='service')localStorage.setItem('rk_service_mode','remote');
     await syncInbox({manual:true});
@@ -1441,11 +1443,6 @@ function fatalScreen(step,err){
 }
 (async function boot(){
   try{
-    /* 兼容升级：旧版默认/已保存的 HTTP 地址一次性迁移到 HTTPS */
-    const storedUrl=localStorage.getItem('rk_service_url');
-    if(!storedUrl||storedUrl.trim()==='http://your-server-ip:3000'){
-      localStorage.setItem('rk_service_url','https://readkeep.example.com');
-    }
     await DB.init();
   }catch(e){fatalScreen('数据层初始化',e);return}
   try{

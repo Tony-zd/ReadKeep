@@ -132,7 +132,7 @@ python examples/agent_news_digest.py --list-feeds             # 查看内置源�
 - 响应使用流式发送并支持 Range（206）/ETag；缓存键含转码版本 `IMAGE_TRANSCODE_VERSION`，升级压缩参数后旧缓存自动失效。
 - 磁盘缓存目录 `READKEEP_IMAGE_CACHE`（默认 `/opt/readkeep-parse/cache/images`），上限 `READKEEP_IMAGE_CACHE_MAX`（默认 300MiB），超限按最旧文件清理到 80%。
 - 图片请求独立限流：默认每 IP 每分钟 300 次（`READKEEP_IMAGE_RATE_LIMIT`）。
-- 代理基地址由 `READKEEP_PUBLIC_BASE` 决定（默认 `https://readkeep.example.com`）。
+- 代理基地址由 `READKEEP_PUBLIC_BASE` 决定（开源默认占位 `https://readkeep.example.com`，部署时改为你的公网 HTTPS 地址）。
 
 ### 环境变量
 
@@ -145,7 +145,7 @@ python examples/agent_news_digest.py --list-feeds             # 查看内置源�
 | `READKEEP_IMAGE_RATE_LIMIT` | `300` | `/api/image` 每 IP 每分钟次数 |
 | `READKEEP_IMAGE_CACHE` | `/opt/readkeep-parse/cache/images` | 图片缓存目录 |
 | `READKEEP_IMAGE_CACHE_MAX` | 300MiB | 图片缓存上限 |
-| `READKEEP_PUBLIC_BASE` | `https://readkeep.example.com` | 图片代理地址基址 |
+| `READKEEP_PUBLIC_BASE` | `https://readkeep.example.com` | 图片代理地址基址（部署时改为自己的 HTTPS 域名） |
 
 ## 本地运行
 
@@ -167,7 +167,7 @@ python -m unittest discover -s tests -v
 
 ## 服务器部署（Oracle Linux 9 + Caddy HTTPS）
 
-后端只监听 `127.0.0.1:3001`；公网入口由 Caddy 提供 HTTPS（`https://readkeep.example.com`）。旧地址 `http://your-server-ip:3000` 由 Caddy 301 跳转到 HTTPS，仅作为升级过渡，不直连应用；旧客户端全部迁移到 v1.0.13 后应关闭 3000 端口。
+后端只监听 `127.0.0.1:3001`；公网入口由 Caddy 提供 HTTPS（`https://<你的域名>`）。模板中的 3000 端口 301 跳转仅作旧客户端升级过渡，迁移完成后应关闭。
 
 ```bash
 # 1) 应用
@@ -198,7 +198,7 @@ firewall-cmd --reload
 ```
 
 - `readkeep-parse.service` 绑定 `127.0.0.1:3001`。
-- `Caddyfile` 对外提供 `https://readkeep.example.com`（无自有域名时的 sslip.io 免费入口），并让 3000 只做 HTTPS 跳转。
+- `Caddyfile` 通过环境变量 `READKEEP_DOMAIN`（默认占位 `readkeep.example.com`）提供 HTTPS；没有自有域名时可填 `<公网IP>.sslip.io`，并让 3000 只做 HTTPS 跳转。
 - 若无自有域名，可将 `Caddyfile` 中的域名替换为你自己的 sslip.io 地址；正式推广时建议换成独立域名。
 
 gunicorn 配置：`--worker-class gthread --threads 4 --worker-connections 100 --timeout 300 --graceful-timeout 30 --max-requests 200`（慢速传输大图不会被 timeout 误杀）。

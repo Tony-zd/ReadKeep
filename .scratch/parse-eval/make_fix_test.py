@@ -27,7 +27,7 @@ assert "new ActionMode()" in webview_java and "getMenu() { return menu; }" in we
 assert "com.readkeep.app.ReaderWebView" in layout, "Capacitor 布局未替换为 ReaderWebView"
 appjs = (www / "js" / "app.js").read_text(encoding="utf-8")
 gradle = (root / "android-app" / "android" / "app" / "build.gradle").read_text(encoding="utf-8")
-assert "APP_VERSION='1.0.17 (18)'" in appjs, "应用内版本号未更新"
+assert "APP_VERSION='1.0.18 (19)'" in appjs, "应用内版本号未更新"
 assert "syncInbox" in appjs and "markSyncUi" in appjs and "rk_last_sync" in appjs, "App 端同步逻辑未实现"
 assert "tagArticle" in appjs and "tagArticle" in (www / "js" / "db.js").read_text(encoding="utf-8"), "同步标签落库未实现"
 _parsejs=(www / "js" / "parse.js").read_text(encoding="utf-8")
@@ -61,7 +61,7 @@ assert "note-cancel" in appjs, "批注缺少取消入口"
 assert "rect.width*0.35" in appjs and "rect.width*0.65" in appjs, "未实现左右分块点击翻页"
 assert "touchstart',armSelectionSuppression" in appjs, "未在 touchstart 预置位抑制标志"
 assert "contextmenu" in appjs and "e.preventDefault()" in appjs, "未加 contextmenu 辅助拦截"
-assert "https://readkeep.example.com" in appjs, "应用内未切到 HTTPS 默认地址"
+assert "https://readkeep.example.com" in appjs and "DEFAULT_SERVICE_URL" in appjs, "应用内默认服务地址未配置为开源占位值"
 assert "turnMode:localStorage.getItem('rk_turn_mode')||'page'" in appjs, "未增加阅读方式配置"
 assert "ty-turnMode" in appjs and "set-turn" in appjs, "阅读方式配置入口缺失"
 assert "blocksOf(a)" in appjs and "rd-fig" in appjs, "阅读器未支持图文块"
@@ -69,8 +69,8 @@ assert "function layoutPages()" in appjs and "applyPageTransform" in appjs and "
 assert "reader-type-close" in appjs and "setTypePanel" in appjs, "排版面板收放未实现"
 assert "tapzone" not in (www / "index.html").read_text(encoding="utf-8"), "隐形翻页热区未移除"
 parsejs = (www / "js" / "parse.js").read_text(encoding="utf-8")
-assert "https://readkeep.example.com" in parsejs and "LEGACY_SERVICE" in parsejs, "ParseClient 默认 HTTPS/旧地址迁移未更新"
-assert "versionCode 18" in gradle and 'versionName "1.0.17"' in gradle, "APK 版本号未升级"
+assert "https://readkeep.example.com" in parsejs and "LEGACY_SERVICE" not in parsejs, "ParseClient 默认地址未脱敏"
+assert "versionCode 19" in gradle and 'versionName "1.0.18"' in gradle, "APK 版本号未升级"
 assert "proxiedImgSrc" in appjs and "WECHAT_IMG_RE" in appjs, "微信图片代理重写未实现"
 assert "base.origin+u.pathname+u.search" in appjs, "图片代理 host 未按服务地址重写"
 parsejs = (www / "js" / "parse.js").read_text(encoding="utf-8")

@@ -8,7 +8,7 @@
   READKEEP_TOKEN=xxx python agent_push_example.py https://example.com/a https://example.com/b
 
 环境变量：
-  READKEEP_URL    服务地址，默认 https://readkeep.example.com
+  READKEEP_URL    服务地址（例如 https://readkeep.example.com）
   READKEEP_TOKEN  Bearer token（服务端未配置 READKEEP_API_TOKEN 时可留空）
 """
 from __future__ import annotations

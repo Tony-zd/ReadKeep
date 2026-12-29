@@ -14,7 +14,7 @@
   python agent_news_digest.py --list-feeds
 
 配置（优先级：命令行 > 环境变量 > 同目录 .agent.env）：
-  READKEEP_URL    服务地址，默认 https://readkeep.example.com
+  READKEEP_URL    服务地址（必填，例如 https://readkeep.example.com）
   READKEEP_TOKEN  Bearer token
   READKEEP_PROXY  可选 HTTP 代理，如 http://127.0.0.1:5706；不填用系统/环境默认
 """

@@ -49,7 +49,7 @@ logging.basicConfig(
 )
 log = logging.getLogger("readkeep.parse")
 
-APP_VERSION = "0.5.1"
+APP_VERSION = "0.5.2"
 MAX_BODY_BYTES = 8 * 1024
 MAX_HTML_BYTES = 5 * 1024 * 1024
 FETCH_TIMEOUT = (8, 20)

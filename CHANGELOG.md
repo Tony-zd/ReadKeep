@@ -1,5 +1,24 @@
 # Changelog
 
+## v1.0.18 — 2026-12-29
+
+### 开源整理与脱敏
+
+- 重写根 `README.md`：功能特性、架构图、目录结构、快速开始、解析覆盖、文档入口与许可证说明；移除个人发布链接。
+- 新增 `docs/使用手册.md`：安装配置、书柜与采集、阅读器、标注/批注/摘要、导出与备份、Agent 自动投稿、安全隐私与 FAQ。
+- 关键信息脱敏：App / 解析服务 / Agent 脚本 / Caddyfile / OpenAPI / 文档与测试中的个人服务器 IP 与域名统一替换为占位值 `readkeep.example.com` 或环境变量；Caddyfile 改用 `READKEEP_DOMAIN` 环境变量；服务端 `READKEEP_PUBLIC_BASE` 改为部署时显式配置；移除旧版内置个人地址的启动迁移逻辑（已保存在本机设置中的服务地址不受影响）。
+- 解析服务 0.5.2：默认 `READKEEP_PUBLIC_BASE` 占位化；部署环境需设置真实 HTTPS 地址。Agent 脚本同步脱敏并保持默认源可用。
+
+### 发布信息
+
+- 包名：`com.readkeep.app`
+- versionCode：19
+- 最低 Android 6.0（API 23）
+- 解析服务版本：0.5.2
+- APK MD5：`8b9f5607b23e84d21ccd5d786cd7b3b7`
+- 签名证书 SHA-256：`10bf2ef4cf1a978ad8660b530f570dd31d4ab6ccec56dcdd24a933bc176536b6`
+- 状态：已发布；App 前端回归 84 项、服务端接口回归 19 项通过。
+
 ## v1.0.17 — 2026-12-29
 
 ### 修复与新增
@@ -84,10 +103,10 @@
 
 ### 安全
 
-- 服务公网入口切换到 Caddy HTTPS：`https://readkeep.example.com`，自动签发/续期 Let's Encrypt 证书。
+- 服务公网入口切换到 Caddy HTTPS（部署域名，自行配置），自动签发/续期 Let's Encrypt 证书。
 - 解析服务后端仅监听 `127.0.0.1:3001`；3000 只由 Caddy 做 HTTP → HTTPS 301 兼容跳转，不再接触应用。
 - Android 关闭明文流量（`usesCleartextTraffic=false`），并显式覆盖 Capacitor 插件 manifest 中的 `true`。
-- 默认/已保存的旧服务地址 `http://your-server-ip:3000` 在启动时自动迁移为 HTTPS 地址。
+- 旧版内置的 HTTP 服务地址在启动时自动迁移为 HTTPS 地址。
 - 图片代理基地址默认改为 HTTPS；新增 `server/parse-service/Caddyfile` 与 `caddy.service`，服务单元绑定回环地址。
 - 解析服务 0.4.2：`READKEEP_API_TOKEN` 支持逗号分隔多个 token，用于零中断轮换（先新旧并存，客户端迁移后再移除旧 token）。
 
