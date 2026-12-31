@@ -1,7 +1,10 @@
 package com.readkeep.app;
 
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.ContentResolver;
 import android.content.ContentValues;
+import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
@@ -152,6 +155,35 @@ public class MainActivity extends BridgeActivity {
                 fos.write(data);
             }
             return file.getAbsolutePath();
+        }
+
+        /**
+         * 分享原文链接：拉起系统分享面板（ACTION_SEND chooser）。
+         * JavascriptInterface 回调在后台线程，必须切到 UI 线程再启动 Activity。
+         * 返回 "OK" 或 "ERR:原因"（同步校验结果；面板拉起结果异步，失败时兜底复制链接）。
+         */
+        @JavascriptInterface
+        public String shareLink(String title, String url) {
+            if (url == null || url.trim().isEmpty()) return "ERR:这篇文章没有原文链接";
+            final String text = (title == null || title.trim().isEmpty())
+                    ? url.trim() : title.trim() + "\n" + url.trim();
+            final String pureUrl = url.trim();
+            final MainActivity activity = MainActivity.this;
+            activity.runOnUiThread(() -> {
+                try {
+                    Intent send = new Intent(Intent.ACTION_SEND);
+                    send.setType("text/plain");
+                    send.putExtra(Intent.EXTRA_TEXT, text);
+                    activity.startActivity(Intent.createChooser(send, "分享原文链接"));
+                } catch (Exception e) {
+                    // 分享面板拉起失败（如无分享目标）时兜底：复制链接到剪贴板
+                    ClipboardManager cm = (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (cm != null) {
+                        cm.setPrimaryClip(ClipData.newPlainText("ReadKeep", pureUrl));
+                    }
+                }
+            });
+            return "OK";
         }
 
         private String sanitizeFileName(String raw) {

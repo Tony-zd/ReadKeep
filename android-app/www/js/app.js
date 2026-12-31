@@ -23,7 +23,7 @@ const S={
   toastTimer:null
 };
 const $=s=>document.querySelector(s);
-const APP_VERSION='1.0.18 (19)';
+const APP_VERSION='1.0.19 (20)';
 /* 开源默认服务地址占位值；实际地址在「设置 → 解析服务」中配置并保存在本机 */
 const DEFAULT_SERVICE_URL='https://readkeep.example.com';
 const view=$('#view');
@@ -487,6 +487,23 @@ function goPage(pg){
   hideHlMenu();window.getSelection()?.removeAllRanges();
   applyPageTransform(true);updatePageUi();
   saveReadPos();
+  /* 翻到最后一页即视为读完，自动标记已读 */
+  if(next>=pages-1)markReadDone();
+}
+/* 读完自动已读：分页模式翻到最后一页 / 连续模式滚动到底（≥98%）触发一次。
+   只对未读文章生效，且每篇阅读会话最多标记一次，不重复写库刷 toast。 */
+function markReadDone(){
+  if(S._readMarked||!S.reader||S.rdId==null)return;
+  S._readMarked=true;
+  (async()=>{
+    try{
+      const arts=await DB.articles(null);
+      const a=arts.find(x=>String(x.id)===String(S.rdId));
+      if(!a||a.status==='read')return;
+      await DB.setStatus(S.rdId,'read');
+      toast('已读完 · 标记为已读');
+    }catch(e){/* 标记失败不打断阅读 */}
+  })();
 }
 /* 阅读位置按文章独立保存，避免上一篇的页码/滚动位置串到下一篇 */
 const READ_POS_KEY='rk_read_pos';
@@ -510,6 +527,7 @@ async function openReader(id,page){
   if(S.reader&&S.rdId!=null&&String(S.rdId)!==String(id))saveReadPos();
   const saved=readPosOf(id);
   S.reader=true;S.rdId=id;
+  S._readMarked=false; /* 每篇阅读会话重置「读完已标记」标志 */
   S.rdPage=page!=null?page:Math.max(0,(saved&&saved.page)||0);
   S._pendingScroll=page!=null?0:Math.max(0,(saved&&saved.scroll)||0);
   setTypePanel(false);
@@ -527,6 +545,8 @@ function updateScrollProgress(){
   const pct=max>0?Math.min(100,Math.max(0,art.scrollTop/max*100)):100;
   $('#rdBar').style.width=pct+'%';
   $('#rdInfo').textContent=`连续阅读 · ${Math.round(pct)}% · 上滑阅读`;
+  /* 滚动到底（≥98%）视为读完，自动标记已读 */
+  if(pct>=98)markReadDone();
 }
 async function renderReader(){
   if(!S.reader||!S.rdId)return;
@@ -852,6 +872,7 @@ async function sheetMore(id){
     <button class="entry" data-act="set-status" data-id="${id}" data-v="later">${icon('clock')}加入稍后读</button>
     <button class="entry" data-act="open-info" data-id="${id}">${icon('info')}条目详情</button>
     <button class="entry" data-act="open-export" data-id="${id}">${icon('download')}导出</button>
+    <button class="entry" data-act="share" data-id="${id}">${icon('share')}分享原文链接</button>
     <button class="entry" data-act="ask-delete" data-id="${id}" style="color:var(--ink)">${icon('trash')}删除条目</button>`;
 }
 async function sheetManual(){
@@ -973,6 +994,28 @@ function doExport(){
     closeSheet();
     saveExportFile((a.title||'article')+'.'+fmt,mime,body);
   })();
+}
+
+/* 分享原文链接：Android 走原生系统分享面板（MainActivity.shareLink）；
+   无原生桥接的开发环境回退 Web Share API，仍不可用则复制链接 */
+async function shareArticle(id){
+  const arts=await DB.articles(null);
+  const a=arts.find(x=>String(x.id)===String(id));
+  if(!a)return;
+  const url=String(a.url||'').trim();
+  if(!url){toast('本地补录文章无原文链接');return}
+  const title=String(a.title||'').trim();
+  const native=window.ReadKeepNative;
+  if(native&&typeof native.shareLink==='function'){
+    const res=String(native.shareLink(title,url)||'');
+    if(res.startsWith('ERR:'))toast(res.slice(4)||'分享失败');
+    return;
+  }
+  try{
+    if(navigator.share){await navigator.share({title:title||undefined,url});return}
+  }catch(e){if(e&&e.name==='AbortError')return /* 用户取消分享面板，不算失败 */}
+  const ok=await copyText(url);
+  toast(ok?'已复制原文链接':'复制失败，请手动复制');
 }
 
 /* ============ 采集 ============ */
@@ -1164,6 +1207,7 @@ $el.addEventListener('click',async e=>{
     closeSheet();S.filter='inbox';await renderAll();toast('已保存到书柜');return;
   }
   if(act==='set-status'){await DB.setStatus(id,v);closeSheet();await renderView();toast(v==='read'?'已标记已读':'已加入稍后读');return}
+  if(act==='share'){const sid=id||S.rdId;closeSheet();await shareArticle(sid);return}
   if(act==='open-info'){openSheet('info',id);return}
   if(act==='open-export'){openSheet('export',id);return}
   if(act==='into-read'){const rid=S.sheet.payload;closeSheet();await openReader(rid);return}
@@ -1474,6 +1518,7 @@ window.APP={
   get DB(){return window.DB},
   renderAll, renderView, openReader, closeReader, showHlMenu, applyHl, blocksOf, handleBack,
   saveExportFile, sanitizeFileName, wireReaderImages, retryFigure, syncInbox, triggerPullSync,
-  buildAnnotationsMarkdown, loadFigureImage, saveReadPos
+  buildAnnotationsMarkdown, loadFigureImage, saveReadPos,
+  markReadDone, shareArticle, goPage, updateScrollProgress
 };
 })();

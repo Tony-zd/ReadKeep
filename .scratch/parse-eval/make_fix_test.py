@@ -27,7 +27,16 @@ assert "new ActionMode()" in webview_java and "getMenu() { return menu; }" in we
 assert "com.readkeep.app.ReaderWebView" in layout, "Capacitor 布局未替换为 ReaderWebView"
 appjs = (www / "js" / "app.js").read_text(encoding="utf-8")
 gradle = (root / "android-app" / "android" / "app" / "build.gradle").read_text(encoding="utf-8")
-assert "APP_VERSION='1.0.18 (19)'" in appjs, "应用内版本号未更新"
+assert "APP_VERSION='1.0.19 (20)'" in appjs, "应用内版本号未更新"
+assert "function markReadDone" in appjs and "S._readMarked=false" in appjs, "读完自动已读未实现"
+assert "if(next>=pages-1)markReadDone()" in appjs, "分页翻到最后一页未触发已读"
+assert "if(pct>=98)markReadDone()" in appjs, "连续模式滚动到底未触发已读"
+assert "function shareArticle" in appjs and "shareLink" in appjs, "分享原文链接未实现"
+assert "分享原文链接" in appjs, "更多面板缺分享入口"
+assert "share:" in (www / "js" / "icons.js").read_text(encoding="utf-8"), "缺 share 图标"
+assert 'data-act="share"' in html and "分享原文链接" in html, "阅读器顶栏缺分享按钮"
+assert "shareLink" in java and "Intent.ACTION_SEND" in java and "Intent.createChooser" in java, "原生分享桥接未实现"
+assert "EXTRA_TEXT" in java and "runOnUiThread" in java, "原生分享未带链接文本或未切 UI 线程"
 assert "syncInbox" in appjs and "markSyncUi" in appjs and "rk_last_sync" in appjs, "App 端同步逻辑未实现"
 assert "tagArticle" in appjs and "tagArticle" in (www / "js" / "db.js").read_text(encoding="utf-8"), "同步标签落库未实现"
 _parsejs=(www / "js" / "parse.js").read_text(encoding="utf-8")
@@ -70,7 +79,7 @@ assert "reader-type-close" in appjs and "setTypePanel" in appjs, "排版面板�
 assert "tapzone" not in (www / "index.html").read_text(encoding="utf-8"), "隐形翻页热区未移除"
 parsejs = (www / "js" / "parse.js").read_text(encoding="utf-8")
 assert "https://readkeep.example.com" in parsejs and "LEGACY_SERVICE" not in parsejs, "ParseClient 默认地址未脱敏"
-assert "versionCode 19" in gradle and 'versionName "1.0.18"' in gradle, "APK 版本号未升级"
+assert "versionCode 20" in gradle and 'versionName "1.0.19"' in gradle, "APK 版本号未升级"
 assert "proxiedImgSrc" in appjs and "WECHAT_IMG_RE" in appjs, "微信图片代理重写未实现"
 assert "base.origin+u.pathname+u.search" in appjs, "图片代理 host 未按服务地址重写"
 parsejs = (www / "js" / "parse.js").read_text(encoding="utf-8")
@@ -350,6 +359,52 @@ const out=[];const ok=(n,c)=>out.push((c?'PASS':'FAIL')+' '+n);
     await APP.openReader(artA.id);await sleep(260);
     ok('first article resumes its own scroll pos', targetSc>0 && Math.abs(q('#rdArt').scrollTop-savedScroll)<10);
     APP.closeReader();APP.S.turnMode='page';await APP.renderView();await sleep(80);
+
+    // 读完自动已读：分页翻到最后一页 → status 变 read
+    /* DB.addArticle 返回的是新文章 id 数字本身 */
+    const finishArtId=await APP.DB.addArticle({url:'https://example.com/finish-1',title:'读完自动已读',status:'inbox',
+      words:600,mins:2,created_at:new Date().toISOString(),
+      content_html:Array.from({length:12},(_,i)=>'<p>这是第'+(i+1)+'段正文内容，用来撑出多页分页布局。</p>').join('')});
+    await APP.openReader(finishArtId);await sleep(300);
+    ok('auto-read starts unmarked', APP.S._readMarked===false);
+    APP.goPage(APP.S._pages-1);await sleep(400);
+    const finArts=await APP.DB.articles(null);
+    const fa=finArts.find(a=>String(a.id)===String(finishArtId));
+    ok('page to last page marks read', !!fa && fa.status==='read');
+    APP.closeReader();await sleep(80);
+    // 连续模式：滚动到底 → 已读，且会话内只标记一次
+    const finishArt2Id=await APP.DB.addArticle({url:'https://example.com/finish-2',title:'滚动到底自动已读',status:'inbox',
+      words:600,mins:2,created_at:new Date().toISOString(),
+      content_html:Array.from({length:12},(_,i)=>'<p>滚动模式第'+(i+1)+'段，内容足够长以产生纵向滚动条。</p>').join('')});
+    APP.S.turnMode='scroll';await APP.renderView();await sleep(80);
+    await APP.openReader(finishArt2Id);await sleep(300);
+    const sArt2=q('#rdArt');
+    sArt2.scrollTop=sArt2.scrollHeight;
+    /* 无头虚拟时间下 rAF 不执行，直接驱动滚动进度判定（与 scroll 事件回调同一函数） */
+    APP.updateScrollProgress();await sleep(400);
+    const finArts2=await APP.DB.articles(null);
+    const fa2=finArts2.find(a=>String(a.id)===String(finishArt2Id));
+    ok('scroll to bottom marks read', !!fa2 && fa2.status==='read');
+    ok('read-mark guard fires once', APP.S._readMarked===true);
+    APP.closeReader();APP.S.turnMode='page';await APP.renderView();await sleep(80);
+
+    // 分享原文链接：阅读器顶栏与更多面板走原生桥接，无链接文章被拦截
+    let shareCall=null;
+    window.ReadKeepNative={shareLink:(t,u)=>{shareCall={t,u};return 'OK'}};
+    await APP.openReader(finishArtId);await sleep(200);
+    q('#reader [data-act="share"]').click();await sleep(150);
+    ok('reader share calls native bridge', !!shareCall && shareCall.u==='https://example.com/finish-1');
+    ok('share payload carries title', !!shareCall && shareCall.t==='读完自动已读');
+    ok('reader top bar has share icon', !!q('#reader [data-act="share"] svg'));
+    q('[data-act="reader-more"]').click();await sleep(150);
+    ok('more sheet has share entry', !!q('#sheet [data-act="share"]'));
+    APP.handleBack();await sleep(120);
+    APP.closeReader();await sleep(80);
+    const noUrlArtId=await APP.DB.addArticle({url:'',title:'手动补录无链接',status:'inbox',words:5,mins:1,created_at:new Date().toISOString(),content_html:'<p>本地正文</p>'});
+    shareCall=null;
+    await APP.shareArticle(noUrlArtId);await sleep(120);
+    ok('no-url article share blocked', shareCall===null && q('#toast').textContent.includes('无原文链接'));
+    delete window.ReadKeepNative;
 
     // 标注导出：全部标注 Markdown + 单篇导出含标注
     const annoMd=await APP.buildAnnotationsMarkdown();
