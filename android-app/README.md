@@ -49,11 +49,11 @@ FTS5 全文索引列为 P1 优化。升级插件后请用 `grep definitions.d.ts
 失败 `{ok:false, error:'blocked'|'network'|'unsupported', url}`
 
 `SERVICE_MODE`（设置 → 解析服务）：
-- `mock`：内嵌样例数据（开发期，无需甲骨文机器）
-- `remote`：对接甲骨文上部署的 Karakeep worker API
+- `mock`：内嵌样例数据（开发调试，无需服务端）
+- `remote`：对接自部署的解析服务（`server/parse-service/`，HTTPS + Bearer Token）
 
 ## 已知限制
 
-- release 签名：未生成 ReadKeep 专属 keystore，先用 debug 构建；正式分发前需生成签名并记入 gradle.properties
+- release 签名：需本机准备 keystore 与 `android/keystore.properties`（均不入库），见根 README「快速开始」
 - 真机 SQLite 路径：`CapacitorSQLite.createConnection` 使用默认数据库目录，备份即拷贝该 SQLite 文件
 - `rdnotes2`/`newnote` 等覆盖层：阅读器「标注」面板与批注编辑已实现，细节按原型校准

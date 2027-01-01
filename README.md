@@ -4,7 +4,7 @@
 
 ReadKeep 的正文、图片、高亮、批注、标签与搜索数据都存放在本机 SQLite，不依赖账号，也不依赖云端知识库。一个轻量解析服务只负责把网页正文提取成干净的 HTML；可选开启 Agent 自动投稿，把每天发现的高质量中文文章送进你的收件箱。
 
-> 本项目 fork 自 [Karakeep](https://github.com/karakeep-app/karakeep)，在其代码基础上重构出独立的 Android 客户端与轻量解析服务。上游代码与文档仍保留在仓库中；许可证说明见文末。
+> 本项目始于对 [Karakeep](https://github.com/karakeep-app/karakeep) 的 fork，Android 客户端与解析服务均为独立重构实现，与上游无代码共享；上游原始代码已从主线移除（早期历史提交中仍可追溯）。许可证说明见文末。
 
 ## 功能特性
 
@@ -69,8 +69,8 @@ ReadKeep 的正文、图片、高亮、批注、标签与搜索数据都存放�
 android-app/                  Android 客户端源码（www 前端 + android 原生工程）
 server/parse-service/         正文解析 / 图片代理 / Agent 待收队列服务
   examples/                   Agent 投稿示例与定时资讯脚本
-docs/                         使用手册、需求基线、优化方案、ADR、交互原型
-.github/  packages/  apps/    Karakeep 上游代码与文档（fork 基础）
+docs/                         使用手册、需求基线、优化方案、交互原型
+.github/                      Issue / PR 模板
 ```
 
 文档入口：
@@ -78,7 +78,16 @@ docs/                         使用手册、需求基线、优化方案、ADR�
 - [使用手册](docs/使用手册.md)：安装、配置、书柜、阅读器、标注、导出、Agent 投稿、FAQ。
 - [解析服务文档](server/parse-service/README.md)：接口、部署、HTTPS、鉴权、图片代理、环境变量。
 - [OpenAPI 契约](server/parse-service/openapi.yaml)：`/api/parse`、`/api/inbox*`、`/api/image`。
-- [需求基线](docs/需求基线.md) / [架构决策记录](docs/adr/) / [下一阶段优化技术方案](docs/优化技术方案.md)。
+- [需求基线](docs/需求基线.md) / [下一阶段优化技术方案](docs/优化技术方案.md) / [交互原型](docs/design/)。
+
+## 下载安装
+
+免构建直接使用（推荐普通用户）：
+
+- **Gitee Release**：[zhongda-st/readkeep/releases](https://gitee.com/zhongda-st/readkeep/releases) —— 每个版本的 APK 附件与变更说明。
+- **在线下载页**：[tony-zd.github.io/cardwallet-release/download.html](https://tony-zd.github.io/cardwallet-release/download.html) —— 最新版直链（Gitee 官方发布 + GitHub Pages 备用双通道）。
+
+安装后参考 [使用手册](docs/使用手册.md) 完成解析服务配置；自建服务端请继续阅读下文「快速开始」。
 
 ## 快速开始
 
@@ -153,8 +162,8 @@ python3 agent_news_digest.py --limit 5 --per-feed 6 --since-hours 72 --tag 资�
 
 ## 许可证与致谢
 
-- ReadKeep 自研部分（`android-app/`、`server/parse-service/`、`docs/design/`、`docs/adr/`、`docs/使用手册.md` 等）采用 **MIT License**，见 [`LICENSE-MIT`](LICENSE-MIT)。
-- 本仓库 fork 自 [Karakeep](https://github.com/karakeep-app/karakeep)，上游代码及其衍生部分继续遵循 **AGPL-3.0**，见 [`LICENSE`](LICENSE)。对外分发或修改上游部分时请同时遵守 AGPL-3.0。
+- 当前仓库的 Android 客户端、解析服务与全部文档均为独立重构的自研实现，采用 **MIT License**，见 [`LICENSE-MIT`](LICENSE-MIT)。
+- 早期历史提交中保留的 [Karakeep](https://github.com/karakeep-app/karakeep) 上游代码遵循 **AGPL-3.0**，见 [`LICENSE`](LICENSE)；追溯历史时请同时遵守。
 - 解析能力依赖 [trafilatura](https://github.com/adbar/trafilatura)、[Flask](https://flask.palletsprojects.com/)、[gunicorn](https://gunicorn.org/)、[Pillow](https://python-pillow.org/)；客户端基于 [Capacitor](https://capacitorjs.com/) 构建。
 
 ## 参与贡献
